@@ -18,7 +18,8 @@ idf_component_register(
         esp_http_client
         esp_https_ota
         mbedtls
-        driver
+        esp_driver_gpio
+        esp_http_server
         esp_timer
         tuya-iot-core-sdk
 )
