@@ -46,6 +46,7 @@ presets:
   fully_down:   { pos: 0,   tilt: closed }       # fully closed
   vented:       { pos: 0,   tilt: open_half }    # down + tilted for airflow
   privacy_down: { pos: 0,   tilt: open_privacy } # down + privacy tilt
+  bed_down:     { pos: 20,  tilt: closed }       # bedroom down AC
 
 scenes:
   # ---------------------------------------------------------------------

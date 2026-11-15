@@ -50,3 +50,23 @@
       target:
         entity_id: switch.shelly_power_strip_gen4_switch_3
   mode: single
+
+- id: sws_belt
+  alias: SwsBelt
+  description: "Toggles running belt in Study room"
+  triggers:
+    - trigger: state
+      entity_id: sensor.switch4StudyDesk_switch4StudyDesk_action
+      to: 3_single
+    - trigger: mqtt
+      options:
+        topic: zigbee2mqtt/switch4StudyDesk/action
+        payload: 3_single
+  conditions: []
+  actions:
+    - action: switch.toggle
+      metadata: {}
+      data: {}
+      target:
+        entity_id: switch.shelly_power_strip_gen4_switch_2
+  mode: single
