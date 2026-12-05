@@ -5,6 +5,26 @@ from the unfinished `dev2` experiment without moving the existing packages or
 adding irrigation. Vendored sensor drivers are unchanged. The bundled gas-index
 algorithm has a small reproducible MicroPython compatibility patch described below.
 
+## Status
+
+**Code complete; not yet validated on hardware.** Committed on `tech3` as
+`ab5fb66` (not pushed, not merged into `tech`). Host checks: 79 tests pass and all
+49 MicroPython files compile with `mpy-cross` 1.24.1. See
+[Remaining work](#remaining-work) for what must happen before deployment.
+
+A final review pass against the pre-refactor code (`tech`) found the logic at
+parity, with deliberate improvements (zero TVOC accepted as a valid reading, SGP41
+gets default humidity/temperature when none is measured). It fixed:
+
+- A Pi regression: `SenseiPy` did not override `aconnect_wifi()`/`wifi_connected()`,
+  so a Pi config containing a `wifi` section (it sets `has_wifi`) made MQTT retry
+  forever without connecting. The old code ignored that section; `SenseiPy` now
+  does too (regression test `test_raspberry_pi_ignores_wifi_config_section`).
+- An unused import that blocked the repo's flake8 pre-commit hook, and a dead
+  branch in `mods/zh03b.py`.
+- Missing deploy notes: `isense_esp32_bed/README.md` and the top-level README now
+  say to copy `ph4_sense/` recursively, including `mods/`.
+
 ## Architecture
 
 `ph4_sense/sense.py` coordinates configuration, the shared I2C bus, temperature
@@ -146,3 +166,35 @@ also checked with `mpy-cross` v1.24.1: 49 files including the heap probe.
 
 These are host and compilation checks, not a Raspberry Pi/ESP32 hardware or
 broker deployment test. The heap probe and reconnect soak remain hardware checks.
+
+## Remaining work
+
+Before deploying (blocking):
+
+1. **ESP32 heap probe.** Run `tools/sensor_heap_probe.py` as described above, once
+   with only SCD41 enabled and once with the full intended sensor set, and confirm
+   enough free heap remains after the first measurement and MQTT connect.
+2. **ESP32 reconnect soak.** Leave a board running for hours while restarting the
+   broker and dropping WiFi; confirm it reconnects, resumes publishing, and heap
+   does not drift downward.
+3. **Pi/Rock run on real sensors** (`isense_py`, `isense_rock`, `isense_rock5`).
+   Reinstall the library on each (`pip3.13 install -U .`, then restart
+   `ph4sense.service`): the runtime changed and paho is no longer used. Confirm
+   MQTT topics and payloads arrive unchanged in Home Assistant.
+4. **Redeploy ESP32 boards with `mods/`.** Copy the whole `ph4_sense/` directory;
+   a board with the old flat files will not start. Only `isense_esp32_bed` has
+   written install steps; `isense_esp32_test` uses the same layout.
+
+Branch housekeeping:
+
+5. Push `tech3` and merge it into `tech` once the checks above pass.
+
+Out of scope here (known limits, possible follow-ups):
+
+- `isense_esp32_plant` still uses the older flat layout (`from sense import main`
+  from the `dev2` irrigation experiment) and was not migrated.
+- Sensor drivers stay synchronous, so a slow driver call (SPS30 start-up waits, a
+  stalled UART read) pauses all tasks. Fully async drivers would fix this.
+- MicroPython DNS lookup is synchronous; use the broker's numeric IP on ESP32.
+- MQTT: no TLS, outbound QoS 1, retained telemetry, persistent sessions or offline
+  queue.
