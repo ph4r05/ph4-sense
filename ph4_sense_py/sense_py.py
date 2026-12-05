@@ -2,9 +2,7 @@ import argparse
 import logging
 import sys
 
-import busio
 import coloredlogs
-import paho.mqtt.client as mqtt  # paho-mqtt
 from ph4monitlib.utils import load_config_file
 
 from ph4_sense.sense import Sensei
@@ -53,7 +51,16 @@ class SenseiPy(Sensei):
         cfile = self.config_file or "config.json"
         return load_config_file(cfile)
 
+    async def aconnect_wifi(self):
+        # Pi networking is OS-managed, so a `wifi` config section is ignored here.
+        return
+
+    def wifi_connected(self):
+        return True
+
     def start_bus(self):
+        import busio
+
         if self.extended_i2c:
             from adafruit_extended_bus import ExtendedI2C
 
@@ -62,6 +69,8 @@ class SenseiPy(Sensei):
             self.i2c = busio.I2C(self.scl_pin, self.sda_pin)
 
     def get_uart_builder(self, desc):
+        import busio
+
         if desc["type"] == "uart":
             from ph4_sense.support.uart_mp import UartMp
 
@@ -82,23 +91,6 @@ class SenseiPy(Sensei):
         else:
             raise ValueError("Only uart and serial is supported")
 
-    def connect_wifi(self, force=False):
-        pass  # Not used for now
-
-    def check_wifi_ok(self):
-        pass  # Not used for now
-
-    def create_mqtt_client(self):
-        client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION1, f"esp32_client/{self.mqtt_sensor_id}")
-        client.on_message = self.mqtt_callback
-        client.connect(self.mqtt_broker, self.mqtt_port, keepalive=60)
-        client.subscribe(self.mqtt_topic_sub)
-        return client
-
-    def publish_msg(self, topic: str, message: str):
-        self.mqtt_client.publish(topic, message)
-        self.print(f"Published {topic}:", message)
-
     def argparser(self):
         parser = argparse.ArgumentParser(description="Sensei")
         parser.add_argument("--debug", dest="debug", action="store_const", const=True, help="enables debug mode")
@@ -112,7 +104,8 @@ class SenseiPy(Sensei):
         if self.args.debug:
             coloredlogs.install(level=logging.DEBUG)
 
-        self.config_file = self.args.config
+        if self.args.config is not None:
+            self.config_file = self.args.config
         super().main()
 
 
