@@ -8,7 +8,6 @@ install_requires = [
     "six",
     "future",
     "shellescape",
-    "asyncio",
     "coloredlogs",
     "ph4-runner>=0.0.5",
     "requests",
@@ -92,7 +91,7 @@ setup(
     },
     entry_points={
         "console_scripts": [
-            "ph4-sensei = ph4_sense.sense_py:main",
+            "ph4-sensei = ph4_sense_py.sense_py:main",
         ],
     },
 )

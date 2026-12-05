@@ -1,0 +1,148 @@
+# Sensor modules and cooperative runtime
+
+`tech3` starts from `tech` at `62a94f4`. It reimplements the useful sensor separation
+from the unfinished `dev2` experiment without moving the existing packages or
+adding irrigation. Vendored sensor drivers are unchanged. The bundled gas-index
+algorithm has a small reproducible MicroPython compatibility patch described below.
+
+## Architecture
+
+`ph4_sense/sense.py` coordinates configuration, the shared I2C bus, temperature
+compensation, scheduling and publication. `ph4_sense/mods/` contains one lifecycle
+module per supported sensor: AHT21, HDC1080, SCD4x, SGP30, SGP41, CCS811, SPS30 and
+ZH03B. A module owns its driver reference, readings and filters. It implements
+`connect()`, `measure()`, optional `calibrate(temp, humidity)`, and a `payloads()`
+generator yielding one `(topic, dictionary)` pair at a time.
+
+The platform entry points are unchanged:
+
+- ESP32: `from ph4_sense.sense_mp import main; main()`.
+- Raspberry Pi: `SenseiPy(...).main()` or `ph4-sensei -c config.yaml`.
+- Embedded in an existing event loop: `await sensei.amain()`.
+
+`amain()` performs initialization. Cancel it to stop its owned background tasks
+and close the MQTT connection. Call it once per device instance. It does not own
+or stop an event loop supplied by the caller.
+
+There is one sampling loop for all sensors. With MQTT enabled, it starts a network
+supervisor and a publisher; the supervisor owns one receiver while connected.
+The number of long-lived tasks is therefore at most four, independent of sensor
+count. Timeout operations may create short-lived asyncio tasks. Sensor access is
+serialized and no background task touches the SensorHelper scratch buffer.
+Publication serializes each payload before awaiting network I/O, including SPS30
+readings whose dictionary the driver reuses.
+
+The next sample is scheduled relative to the previous cycle's start using
+wrap-safe monotonic ticks. Overruns yield and resume without a catch-up burst.
+Sensor failures do not stop other sensors. Connection retries yield between
+attempts; sensors that exhaust the startup attempts remain disabled until restart.
+Measurement failures are retried at the next cycle rather than sleeping through
+several attempts inside the cycle. SGP41 gets the configured sampling interval.
+Temperature compensation prefers available SCD4x readings, falling back to
+AHT21/HDC1080; zero values are accepted.
+
+## Memory choices
+
+- Only configured sensor modules are imported and instantiated. Gas filters and
+  Sensirion algorithms are allocated only when their sensors are enabled.
+- There is one shared 64-byte SensorHelper scratch allocation. Driver-specific
+  protocol buffers remain owned by the drivers.
+- No per-sensor tasks, reading history, aggregate payload dictionary or offline
+  MQTT queue. Publication streams one temporary payload at a time. A disconnected
+  broker drops telemetry; it does not build a backlog.
+- MQTT application packets are capped at 2048 bytes by default, checked before
+  receiving their bodies. Payload decoding and stream buffering also allocate
+  temporary memory; this cap is not a bound on total process/socket memory.
+- No platform imports in the shared coordinator. `machine` and `network` stay in
+  the ESP32 entry point; Blinka, serial and Python config loading stay on the Pi.
+  Both platforms use the same small MQTT stream client, without importing paho or
+  umqtt in the normal runtime. No executor threads are allocated.
+
+A CPython tracemalloc spot check of the empty configured coordinator retained
+2281 bytes versus 8489 bytes on `tech`, excluding module imports, drivers and
+network tasks. These figures do **not** estimate an ESP32's total heap usage.
+
+For an actual ESP32 measurement, copy `tools/sensor_heap_probe.py` to the board as
+`sensor_heap_probe.py`, along with the package and the normal local configuration:
+
+```python
+from ph4_sense.sense_mp import SenseiMp
+from sensor_heap_probe import probe
+s = probe(SenseiMp(), connect=True)
+```
+
+Compare free heap after configured modules, connected drivers and the first
+measurement, with only SCD41 enabled and then with the intended full sensor set.
+Run a reconnect soak test on hardware before deployment. Copy the whole
+`ph4_sense/` directory, including `mods/`, when updating ESP32 devices.
+
+## Compatibility and limits
+
+Existing sensor aliases, `sensorId`, WiFi settings, UART settings, MQTT topics and
+payload field names are retained. The startup grace remains 30 seconds plus the
+60-second default publication interval. MQTT startup notification is now sent on
+each successful connection, including reconnects. Unknown sensor names now fail
+configuration instead of silently disabling a misspelled sensor.
+
+The internal monolithic `connect_sgp30()`, `measure_sqp30()`, `publish_sgp30()` and
+similar methods/reading attributes have moved into modules. Custom callers should
+use `sensei.get_sensor('sgp30')`, `await sensei.ameasure_once()` and
+`await sensei.apublish()`. Synchronous platform MQTT methods and the old infinite
+synchronous loop are replaced by the async runtime. `update_metrics()` and
+`mqtt_callback(topic, payload)` remain hooks; callbacks must return promptly.
+The old combined reading log line is replaced by lifecycle/error logs and MQTT
+telemetry.
+
+The new stream transport implements MQTT 3.1.1 clean sessions, QoS 0 telemetry,
+QoS 0 subscriptions, received QoS 0/1 commands, subscription acknowledgements,
+pings and reconnects. It supports optional `mqtt.port`, `mqtt.username`,
+`mqtt.password`, `mqtt.keepalive` and `mqtt.max_packet`. Keep credentials in the
+existing private config file or load them through the config loader. Transport
+remains plain TCP as before: TLS, QoS 1 outbound delivery, retained telemetry,
+persistent sessions and offline delivery are outside this refactor.
+
+Async network socket waits, publication and retry delays yield. **Sensor drivers
+are still synchronous**: command conversion sleeps, I2C transfers and UART reads
+can pause all tasks during an individual driver call. SPS30 initialization has
+multi-second waits; its existing Python serial backend can wait indefinitely for
+a missing/incomplete frame. This refactor does not claim hard timing guarantees
+or fully asynchronous sensor I/O. SPS30 UART remains a Python serial-port backend;
+use I2C on ESP32. ZH03B retains its existing UART backend.
+
+MicroPython's `open_connection()` performs synchronous DNS resolution, which a
+coroutine timeout cannot interrupt. Prefer the broker's numeric IP on ESP32 when
+DNS outages must not stall sampling. The runtime uses the portable stream/lock/
+wait_for API documented in [MicroPython asyncio](https://docs.micropython.org/en/v1.24.0/library/asyncio.html).
+
+## Bundled Sensirion compatibility patch
+
+Full cross-compilation exposed pre-existing errors in `ph4_sense/sensirion.py`,
+the bundled Python port of Sensirion gas-index-algorithm 3.2.0 from
+[ph4-sensirion-gas-index-algorithm-py](https://github.com/ph4r05/ph4-sensirion-gas-index-algorithm-py).
+`mpy-cross` v1.24.1 rejects arithmetic inside `const()` and negative float
+arguments. Seven literal arithmetic products are folded to their exact Python
+values; three negative floats are plain assignments instead of `const()` calls.
+No algorithm logic or tuning values change.
+
+After replacing the bundled upstream file, reapply with:
+
+```sh
+python3 tools/patch_sensirion_constants.py
+```
+
+The script is idempotent and keeps surrounding source intact. An equivalence
+check against `tech` processed 1000 samples each through VOC and NOx and produced
+identical outputs. The host suite verifies patch reproducibility and idempotence.
+
+## Validation
+
+Host tests exercise all eight sensor wrappers with driver doubles, the existing
+nine MQTT payload shapes, failure isolation, compensation, scheduling while
+publication stalls, startup grace, cleanup, platform entry points and fragmented
+MQTT wire frames. They cover rejected connections, bounded packet parsing,
+commands, acknowledgements, ping timeouts, reconnect and cancellation. The shared
+runtime, all bundled drivers, the patched algorithm and ESP32 entry point are
+also checked with `mpy-cross` v1.24.1: 49 files including the heap probe.
+
+These are host and compilation checks, not a Raspberry Pi/ESP32 hardware or
+broker deployment test. The heap probe and reconnect soak remain hardware checks.

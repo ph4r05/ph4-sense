@@ -1,0 +1,412 @@
+"""Driver contract and async lifecycle tests without attached hardware."""
+
+import asyncio
+import json
+import logging
+import subprocess
+import sys
+from types import ModuleType, SimpleNamespace
+
+import pytest
+
+from ph4_sense.adapters import ticks_add, ticks_ms
+from ph4_sense.mods.sensor import SensorModule
+from ph4_sense.sense import Sensei
+
+
+def app_with(sensors):
+    app = Sensei(is_esp32=False, has_wifi=False)
+    app.logger = logging.getLogger("test")
+    app.print = lambda *args: None
+    app.log_memory = lambda: None
+    app.load_config_sensors(sensors)
+    app.build_modules()
+    return app
+
+
+@pytest.fixture
+def drivers(monkeypatch):
+    created = []
+    shared_helpers = []
+    buses = []
+    drivers = {
+        "aht21": SimpleNamespace(read_temperature_humidity=lambda: (21, 42)),
+        "hdc1080": SimpleNamespace(measurements=(22, 43)),
+        "sgp30": SimpleNamespace(
+            set_iaq_relative_humidity=lambda *a: None,
+            iaq_init=lambda: None,
+            co2eq_tvoc=lambda: (450, 12),
+            raw_h2_ethanol=lambda: (100, 200),
+        ),
+        "sgp41": SimpleNamespace(measure_raw=lambda *a: (30000, 20000)),
+        "ccs811": SimpleNamespace(get_fw_mode=lambda: 1, read_data=lambda: (500, 7), r_overflow=False, r_error=False),
+        "scd4x": SimpleNamespace(
+            start_periodic_measurement=lambda: None, data_ready=True, CO2=700, temperature=23, relative_humidity=48
+        ),
+        "sps30": SimpleNamespace(data_available=True, read=lambda: {"pm25": 8, "pm100": 10}),
+        "zh03b": SimpleNamespace(dormant_mode=lambda **kw: None, set_qa=lambda: None, qa_read_sample=lambda: (3, 4, 5)),
+    }
+    for name, path, factory_name in (
+        ("aht21", "athx0", "ahtx0_factory"),
+        ("hdc1080", "hdc1080", "hdc1080_factory"),
+        ("sgp30", "sgp30", "sgp30_factory"),
+        ("sgp41", "sgp41", "sgp41_factory"),
+        ("ccs811", "ccs811", "css811_factory"),
+        ("scd4x", "scd4x", "scd4x_factory"),
+        ("sps30", "sps30", "sps30_factory"),
+        ("zh03b", "zh03b_uart_base", "Zh03bUartBase"),
+    ):
+
+        def factory(bus, _name=name, **kwargs):
+            created.append(_name)
+            buses.append(bus)
+            shared_helpers.append(kwargs.get("sensor_helper"))
+            return drivers[_name]
+
+        module = ModuleType("ph4_sense.sensors." + path)
+        setattr(module, factory_name, factory)
+        monkeypatch.setitem(sys.modules, module.__name__, module)
+
+    class GasIndex:
+        def __init__(self, sampling_interval):
+            self.interval = sampling_interval
+
+        def process(self, value):
+            pass
+
+        def get_gas_index(self):
+            return 42
+
+    gas = ModuleType("ph4_sense.sensirion")
+    gas.NoxGasIndexAlgorithm = gas.VocGasIndexAlgorithm = GasIndex
+    monkeypatch.setitem(sys.modules, gas.__name__, gas)
+    return SimpleNamespace(drivers=drivers, created=created, helpers=shared_helpers, buses=buses)
+
+
+def test_modules_do_not_import_unused_drivers_or_allocate_gas_filters():
+    code = """
+import sys
+from ph4_sense.sense import Sensei
+s = Sensei()
+s.load_config_sensors(['scd41'])
+s.build_modules()
+assert [m.name for m in s.modules] == ['scd4x']
+assert 'ph4_sense.filters' not in sys.modules
+assert not any(k.startswith('ph4_sense.sensors.') for k in sys.modules)
+assert 'machine' not in sys.modules and 'busio' not in sys.modules
+assert not hasattr(s, 'eavg_css811_co2')
+"""
+    subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def test_all_sensor_connections_share_bus_and_helper(drivers):
+    app = app_with(list(drivers.drivers))
+    app.i2c = object()
+    app.zh03b_uart = {"type": "uart", "port": 1}
+    app.get_uart_builder = lambda desc: None
+    asyncio.run(app.aconnect_sensors())
+    assert all(m.ready for m in app.modules)
+    assert len(drivers.created) == 8
+    assert all(h is app.sensor_helper for h in drivers.helpers)
+    assert all(b is app.i2c for b in drivers.buses[:-1])
+    assert app.get_sensor("sgp41").sgp41_filter_voc.interval == 2
+    assert len(app.sensor_helper.buffer.buffer) == 64
+
+
+def test_payloads_match_tech_for_all_sensors(drivers):
+    app = app_with(list(drivers.drivers))
+    app.zh03b_uart = {"type": "uart", "port": 1}
+    app.get_uart_builder = lambda desc: None
+    asyncio.run(app.aconnect_sensors())
+    for _ in range(12):
+        asyncio.run(app.ameasure_once())
+    actual = dict(pair for sensor in app.modules for pair in sensor.payloads())
+    # Golden MQTT contract from tech at 62a94f4 after 12 samples (including filter startup).
+    expected = {
+        "sensors/sgp30_bed": {
+            "eCO2": pytest.approx(401.68161792000006),
+            "TVOC": pytest.approx(10.711509811200003),
+            "Eth": 200,
+            "H2": 100,
+            "temp": 21,
+            "humidity": 42,
+        },
+        "sensors/sgp30_raw_bed": {"eCO2": 450, "TVOC": 12},
+        "sensors/sgp30_filt_bed": {
+            "eCO2": pytest.approx(401.68161792000006),
+            "TVOC": pytest.approx(10.711509811200003),
+        },
+        "sensors/sgp41_bed": {"NOX": 42, "TVOC": 42, "sraw_voc": 30000, "sraw_nox": 20000, "temp": 21, "humidity": 42},
+        "sensors/ccs811_raw_bed": {"eCO2": 500, "TVOC": 7},
+        "sensors/ccs811_filt_bed": {"eCO2": pytest.approx(432.8911360000001), "TVOC": pytest.approx(6.060475904000001)},
+        "sensors/scd40_bed": {"eCO2": 700, "temp": 23, "humidity": 48},
+        "sensors/sps30_bed": {"pm25": 8, "pm100": 10},
+        "sensors/zh03b_bed": {"pm10": 3, "pm25": 4, "pm100": 5},
+    }
+    assert actual == expected
+    assert len(actual) == 9
+
+
+def test_zero_temperature_humidity_and_tvoc_are_valid(drivers):
+    app = app_with(["aht21", "sgp30"])
+    drivers.drivers["aht21"].read_temperature_humidity = lambda: (0, 0)
+    drivers.drivers["sgp30"].co2eq_tvoc = lambda: (400, 0)
+    compensated = []
+    drivers.drivers["sgp30"].set_iaq_relative_humidity = lambda t, h: compensated.append((t, h))
+    asyncio.run(app.aconnect_sensors())
+    asyncio.run(app.ameasure_once())
+    assert compensated[-1] == (0, 0)
+    assert app.get_sensor("sgp30").last_sgp30_tvoc == 0
+    assert app.get_humd_temp() == (0, 0)
+
+
+def test_scd4x_supplies_compensation_without_aht(drivers):
+    app = app_with(["scd41", "sgp41"])
+    seen = []
+    drivers.drivers["sgp41"].measure_raw = lambda h, t: (seen.append((h, t)) or (1, 2))
+    asyncio.run(app.aconnect_sensors())
+    asyncio.run(app.ameasure_once())
+    assert seen == [(48, 23)]
+
+
+def test_failure_isolation_and_async_retries(drivers):
+    app = app_with(["aht21", "scd4x"])
+    app.reconnect_attempts = 2
+    app.reconnect_timeout = 1
+    sys.modules["ph4_sense.sensors.athx0"].ahtx0_factory = lambda *a, **kw: None
+
+    async def run():
+        progressed = []
+
+        async def other_work():
+            await asyncio.sleep(0)
+            progressed.append(True)
+
+        task = asyncio.create_task(other_work())
+        await app.aconnect_sensors()
+        await task
+        assert progressed
+        assert not app.get_sensor("aht21").ready
+        assert app.get_sensor("scd4x").ready
+        await app.ameasure_once()
+        assert app.get_sensor("scd4x").scd40_co2 == 700
+
+    asyncio.run(run())
+
+
+def test_measurement_exception_does_not_skip_other_sensors(drivers):
+    app = app_with(["aht21", "scd4x"])
+    asyncio.run(app.aconnect_sensors())
+
+    def broken():
+        raise OSError("missing device")
+
+    drivers.drivers["aht21"].read_temperature_humidity = broken
+    asyncio.run(app.ameasure_once())
+    assert app.get_sensor("scd4x").scd40_co2 == 700
+
+
+def test_publish_cadence_and_disconnected_drop(drivers):
+    app = app_with(["scd4x"])
+    asyncio.run(app.aconnect_sensors())
+    asyncio.run(app.ameasure_once())
+    sent = []
+
+    class Client:
+        connected = True
+
+        async def publish(self, topic, payload):
+            sent.append((topic, json.loads(payload)))
+
+    module = app.modules[0]
+    module.last_publish_ms = ticks_add(ticks_ms(), -61_000)
+    # No retained offline queue or timestamp advancement when disconnected.
+    before = module.last_publish_ms
+    asyncio.run(app.apublish())
+    assert module.last_publish_ms == before
+    app.async_mqtt = Client()
+    asyncio.run(app.apublish())
+    asyncio.run(app.apublish())
+    assert sent == [("sensors/scd40_bed", {"eCO2": 700, "temp": 23, "humidity": 48})]
+
+
+def test_sampling_continues_when_publish_stalls_and_cancel_cleans_tasks():
+    async def run():
+        app = app_with([])
+        app.has_mqtt = True
+        app.measure_loop_ms = 5
+        measured = []
+        publishing = asyncio.Event()
+
+        class Module(SensorModule):
+            name = "test"
+
+            def measure(self):
+                measured.append(True)
+
+            def payloads(self):
+                yield "sensors/test", {"value": 1}
+
+        sensor = Module(app)
+        sensor.ready = True
+        sensor.last_publish_ms = ticks_add(ticks_ms(), -61_000)
+        app.modules = [sensor]
+
+        class Client:
+            connected = True
+
+            async def publish(self, *args):
+                publishing.set()
+                await asyncio.Event().wait()
+
+        client = Client()
+        app.prepare = lambda: None
+
+        async def connect():
+            pass
+
+        async def network():
+            app.async_mqtt = client
+            try:
+                await asyncio.Event().wait()
+            finally:
+                app.async_mqtt = None
+
+        app.aconnect_sensors = connect
+        app.anetwork_loop = network
+        baseline = set(asyncio.all_tasks())
+        task = asyncio.create_task(app.amain())
+        await asyncio.wait_for(publishing.wait(), 1)
+        await asyncio.sleep(0.03)
+        assert len(measured) >= 3
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert app.async_mqtt is None
+        assert set(asyncio.all_tasks()) == baseline
+
+    asyncio.run(run())
+
+
+def test_raspberry_pi_entry_point_without_micropython_dependencies(monkeypatch):
+    from ph4_sense_py.sense_py import SenseiPy
+
+    bus = object()
+    busio = ModuleType("busio")
+    busio.I2C = lambda scl, sda: bus
+    monkeypatch.setitem(sys.modules, "busio", busio)
+    app = SenseiPy(config_file="custom.yaml")
+    app.load_config_data = lambda: {"sensorId": "pi", "sensors": [], "measure_loop_ms": 25}
+    app.prepare()
+    assert app.i2c is bus
+    assert app.modules == [] and app.measure_loop_ms == 25
+    assert not app.has_wifi
+    asyncio.run(app.aconnect_wifi())
+    assert app.wifi_connected()
+
+
+def test_raspberry_pi_ignores_wifi_config_section():
+    from ph4_sense_py.sense_py import SenseiPy
+
+    app = SenseiPy(config_file="custom.yaml")
+    app.has_wifi = True  # as load_config sets it when the config has a `wifi` key
+    asyncio.run(app.aconnect_wifi())
+    assert app.wifi_connected()
+
+
+def test_esp32_wifi_yields_and_recovers_after_failed_attempt(monkeypatch):
+    import importlib
+
+    machine = ModuleType("machine")
+    machine.UART = object
+    machine.SoftI2C = lambda **kwargs: SimpleNamespace(start=lambda: None)
+    machine.Pin = lambda pin: pin
+    network = ModuleType("network")
+    network.STA_IF = 0
+
+    class Wifi:
+        connected = False
+        fail = True
+        attempts = 0
+
+        def active(self, value):
+            pass
+
+        def isconnected(self):
+            return self.connected
+
+        def disconnect(self):
+            self.connected = False
+
+        def connect(self, *args):
+            self.attempts += 1
+
+        def status(self):
+            return -1 if self.fail else 1
+
+        def ifconfig(self):
+            return ("192.0.2.1",)
+
+    wifi = Wifi()
+    network.WLAN = lambda interface: wifi
+    monkeypatch.setitem(sys.modules, "machine", machine)
+    monkeypatch.setitem(sys.modules, "network", network)
+    sys.modules.pop("ph4_sense.sense_mp", None)
+    module = importlib.import_module("ph4_sense.sense_mp")
+    app = module.SenseiMp()
+    app.print = lambda *args: None
+    app.wifi_ssid = "test-network"
+    app.wifi_passphrase = ""
+
+    async def run():
+        with pytest.raises(OSError):
+            await app.aconnect_wifi()
+        assert not app.wifi_connected()
+        wifi.fail = False
+        progressed = []
+
+        async def yielding_sleep(delay):
+            await asyncio.sleep(0)
+            progressed.append(True)
+            wifi.connected = True
+
+        monkeypatch.setattr(module, "sleep_ms", yielding_sleep)
+        await app.aconnect_wifi()
+        assert progressed and app.wifi_connected() and wifi.attempts == 2
+        app.start_bus()
+        assert app.i2c is not None
+
+    try:
+        asyncio.run(run())
+    finally:
+        sys.modules.pop("ph4_sense.sense_mp", None)
+
+
+def test_startup_grace_is_30_seconds_plus_publication_interval(drivers, monkeypatch):
+    monkeypatch.setattr("ph4_sense.mods.sensor.ticks_ms", lambda: 0)
+    app = app_with(["scd4x"])
+    asyncio.run(app.aconnect_sensors())
+    asyncio.run(app.ameasure_once())
+    sensor = app.modules[0]
+    monkeypatch.setattr("ph4_sense.sense.ticks_ms", lambda: 89999)
+    assert not app._publish_due(sensor)
+    monkeypatch.setattr("ph4_sense.sense.ticks_ms", lambda: 90000)
+    assert app._publish_due(sensor)
+
+
+def test_sensirion_patch_is_reproducible_and_idempotent():
+    import importlib.util
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    spec = importlib.util.spec_from_file_location("sensor_const_patch", root / "tools/patch_sensirion_constants.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    # Cases rejected by mpy-cross in the bundled upstream source.
+    source = "A = const(3600.0 * 0.75)\nB = const(-0.0065)\nC = const(20)\n"
+    patched, count = module.patch(source)
+    assert patched == "A = const(2700.0)\nB = -0.0065\nC = const(20)\n"
+    assert count == 2
+    assert module.patch(patched) == (patched, 0)
+    bundled = (root / "ph4_sense/sensirion.py").read_text()
+    assert module.patch(bundled) == (bundled, 0)

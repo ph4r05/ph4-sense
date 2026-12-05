@@ -4,14 +4,14 @@ try:
     import ujson as json
     import utime as time
     from micropython import const
-    from utime import sleep_ms
+    from utime import sleep_ms, ticks_add, ticks_diff, ticks_ms
 
     class DummyLogger:
         def __init__(self):
             pass
 
         def __getattr__(self, name):
-            return self.dummy()
+            return self.dummy
 
         def dummy(self, *args, **kwargs):
             return None
@@ -43,6 +43,15 @@ except ImportError:
 
     def sleep_ms(val):
         return time.sleep(val / 1000.0)
+
+    def ticks_ms():
+        return int(time.monotonic() * 1000)
+
+    def ticks_diff(a, b):
+        return a - b
+
+    def ticks_add(a, delta):
+        return a + delta
 
     def getLogger(name):
         return logging.getLogger(name)

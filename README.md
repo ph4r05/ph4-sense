@@ -38,7 +38,11 @@ Directory [isense_py](isense_py) demonstrates use of this library with RPi. Crea
 Sensei works also on ESP32 running Micropython. It can be copied to the board using [VSCode and PyMakr](https://randomnerdtutorials.com/micropython-esp32-esp8266-vs-code-pymakr/).
 
 Copy [ph4_sense](ph4_sense) as-is to ESP32, then copy instance setting directory, such as [isense_esp32_test](isense_esp32_test)
-to the root, i.e., `./main.py` is present on ESP32.
+to the root, i.e., `./main.py` is present on ESP32. The whole `ph4_sense` directory has to be copied recursively,
+including the `ph4_sense/mods` subdirectory, which holds one module per sensor.
+
+The runtime is a single asyncio coordinator with one module per sensor in [ph4_sense/mods](ph4_sense/mods),
+see [docs/sensor-refactoring.md](docs/sensor-refactoring.md) for the architecture.
 
 ESP32 config is json (yaml not supported). ESP32 supports connecting to the WiFi, you have to thus specify SSID and Passphrase to connect to.
 
