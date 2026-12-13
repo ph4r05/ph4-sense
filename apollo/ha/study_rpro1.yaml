@@ -1,0 +1,27 @@
+# HA package for the Apollo R_PRO-1 in the Study (10.0.1.211).
+# Install: copy to <ha-config>/packages/ and enable `homeassistant: packages: !include_dir_named packages`.
+# Entity-id prefix below is a GUESS — replace `apollo_r_pro_1_74ad08` with the real one after adoption.
+
+template:
+  - sensor:
+      # SCD40 humidity is measured at the sensor die (~40 C, heated by the ESP32),
+      # but the firmware's "SCD40 Temperature Offset" only shifts the temperature,
+      # not RH. Re-express RH at room temperature via saturation vapour pressure
+      # (Magnus): RH_room = RH_die * es(T_die) / es(T_room), T_die = T_reported + offset.
+      # 2026-12-13 check: raw 19.2 % -> 53.6 % vs ~50 % reference at 22.3 C.
+      - name: "Study humidity (corrected)"
+        unique_id: study_rpro1_humidity_corrected
+        unit_of_measurement: "%"
+        device_class: humidity
+        state_class: measurement
+        availability: >
+          {{ has_value('sensor.apollo_r_pro_1_74ad08_scd40_temperature')
+             and has_value('sensor.apollo_r_pro_1_74ad08_scd40_humidity')
+             and has_value('number.apollo_r_pro_1_74ad08_scd40_temperature_offset') }}
+        state: >
+          {% set t  = states('sensor.apollo_r_pro_1_74ad08_scd40_temperature') | float %}
+          {% set rh = states('sensor.apollo_r_pro_1_74ad08_scd40_humidity') | float %}
+          {% set td = t + states('number.apollo_r_pro_1_74ad08_scd40_temperature_offset') | float %}
+          {% set es_die  = e ** (17.625 * td / (td + 243.04)) %}
+          {% set es_room = e ** (17.625 * t  / (t  + 243.04)) %}
+          {{ [ (rh * es_die / es_room) | round(1), 100 ] | min }}

@@ -1,0 +1,1290 @@
+[
+ {
+  "id": "binary_sensor-ld2412_dynamic_background_correction_status",
+  "name": "LD2412 Dynamic Background Correction Status",
+  "state": "OFF",
+  "uom": null,
+  "entity_category": 2,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "binary_sensor-ld2412_moving_target",
+  "name": "LD2412 Moving Target",
+  "state": "ON",
+  "uom": null,
+  "entity_category": 0,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "binary_sensor-ld2412_out_pin",
+  "name": "LD2412 Out Pin",
+  "state": "ON",
+  "uom": null,
+  "entity_category": 0,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "binary_sensor-ld2412_presence",
+  "name": "LD2412 Presence",
+  "state": "ON",
+  "uom": null,
+  "entity_category": 0,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "binary_sensor-ld2412_still_target",
+  "name": "LD2412 Still Target",
+  "state": "ON",
+  "uom": null,
+  "entity_category": 0,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "binary_sensor-ld2450_moving_target",
+  "name": "LD2450 Moving Target",
+  "state": "ON",
+  "uom": null,
+  "entity_category": 0,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "binary_sensor-ld2450_presence",
+  "name": "LD2450 Presence",
+  "state": "ON",
+  "uom": null,
+  "entity_category": 0,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "binary_sensor-ld2450_still_target",
+  "name": "LD2450 Still Target",
+  "state": "ON",
+  "uom": null,
+  "entity_category": 0,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "binary_sensor-online",
+  "name": "Online",
+  "state": "ON",
+  "uom": null,
+  "entity_category": 2,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "button-calibrate_scd40_to_420ppm",
+  "name": "Calibrate SCD40 To 420ppm",
+  "state": null,
+  "uom": null,
+  "entity_category": 0,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "button-esp_reboot",
+  "name": "ESP Reboot",
+  "state": null,
+  "uom": null,
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "button-firmware_update",
+  "name": "Firmware Update",
+  "state": null,
+  "uom": null,
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "button-ld2412_factory_reset",
+  "name": "LD2412 Factory Reset",
+  "state": null,
+  "uom": null,
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "button-ld2412_query_params",
+  "name": "LD2412 Query params",
+  "state": null,
+  "uom": null,
+  "entity_category": 2,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "button-ld2412_restart",
+  "name": "LD2412 Restart",
+  "state": null,
+  "uom": null,
+  "entity_category": 2,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "button-ld2412_start_dynamic_background_correction",
+  "name": "LD2412 Start Dynamic Background Correction",
+  "state": null,
+  "uom": null,
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "button-ld2450_factory_reset",
+  "name": "LD2450 Factory Reset",
+  "state": null,
+  "uom": null,
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "button-ld2450_restart",
+  "name": "LD2450 Restart",
+  "state": null,
+  "uom": null,
+  "entity_category": 2,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "light-rgb_light",
+  "name": "RGB Light",
+  "state": "OFF",
+  "uom": null,
+  "entity_category": 0,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2412_g00_move_threshold",
+  "name": "LD2412 g00 move threshold",
+  "state": "-0 %",
+  "uom": "%",
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2412_g00_still_threshold",
+  "name": "LD2412 g00 still threshold",
+  "state": "0 %",
+  "uom": "%",
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2412_g01_move_threshold",
+  "name": "LD2412 g01 move threshold",
+  "state": "0 %",
+  "uom": "%",
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2412_g01_still_threshold",
+  "name": "LD2412 g01 still threshold",
+  "state": "100 %",
+  "uom": "%",
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2412_g02_move_threshold",
+  "name": "LD2412 g02 move threshold",
+  "state": "-59254680 %",
+  "uom": "%",
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2412_g02_still_threshold",
+  "name": "LD2412 g02 still threshold",
+  "state": "2 %",
+  "uom": "%",
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2412_g03_move_threshold",
+  "name": "LD2412 g03 move threshold",
+  "state": "-0 %",
+  "uom": "%",
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2412_g03_still_threshold",
+  "name": "LD2412 g03 still threshold",
+  "state": "1 %",
+  "uom": "%",
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2412_g04_move_threshold",
+  "name": "LD2412 g04 move threshold",
+  "state": "-0 %",
+  "uom": "%",
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2412_g04_still_threshold",
+  "name": "LD2412 g04 still threshold",
+  "state": "15 %",
+  "uom": "%",
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2412_g05_move_threshold",
+  "name": "LD2412 g05 move threshold",
+  "state": "-165703 %",
+  "uom": "%",
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2412_g05_still_threshold",
+  "name": "LD2412 g05 still threshold",
+  "state": "15 %",
+  "uom": "%",
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2412_g06_move_threshold",
+  "name": "LD2412 g06 move threshold",
+  "state": "-2089215785750010789888 %",
+  "uom": "%",
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2412_g06_still_threshold",
+  "name": "LD2412 g06 still threshold",
+  "state": "15 %",
+  "uom": "%",
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2412_g07_move_threshold",
+  "name": "LD2412 g07 move threshold",
+  "state": "-0 %",
+  "uom": "%",
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2412_g07_still_threshold",
+  "name": "LD2412 g07 still threshold",
+  "state": "15 %",
+  "uom": "%",
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2412_g08_move_threshold",
+  "name": "LD2412 g08 move threshold",
+  "state": "-0 %",
+  "uom": "%",
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2412_g08_still_threshold",
+  "name": "LD2412 g08 still threshold",
+  "state": "15 %",
+  "uom": "%",
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2412_g09_move_threshold",
+  "name": "LD2412 g09 move threshold",
+  "state": "0 %",
+  "uom": "%",
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2412_g09_still_threshold",
+  "name": "LD2412 g09 still threshold",
+  "state": "15 %",
+  "uom": "%",
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2412_g10_move_threshold",
+  "name": "LD2412 g10 move threshold",
+  "state": "-0 %",
+  "uom": "%",
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2412_g10_still_threshold",
+  "name": "LD2412 g10 still threshold",
+  "state": "15 %",
+  "uom": "%",
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2412_g11_move_threshold",
+  "name": "LD2412 g11 move threshold",
+  "state": "12784038267398454258637194393265635328 %",
+  "uom": "%",
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2412_g11_still_threshold",
+  "name": "LD2412 g11 still threshold",
+  "state": "15 %",
+  "uom": "%",
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2412_g12_move_threshold",
+  "name": "LD2412 g12 move threshold",
+  "state": "-250248592 %",
+  "uom": "%",
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2412_g12_still_threshold",
+  "name": "LD2412 g12 still threshold",
+  "state": "15 %",
+  "uom": "%",
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2412_g13_move_threshold",
+  "name": "LD2412 g13 move threshold",
+  "state": "1435063287808 %",
+  "uom": "%",
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2412_g13_still_threshold",
+  "name": "LD2412 g13 still threshold",
+  "state": "15 %",
+  "uom": "%",
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2412_light_threshold",
+  "name": "LD2412 Light Threshold",
+  "state": "0",
+  "uom": null,
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2412_max_distance_gate",
+  "name": "LD2412 max distance gate",
+  "state": "13",
+  "uom": null,
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2412_min_distance_gate",
+  "name": "LD2412 min distance gate",
+  "state": "1",
+  "uom": null,
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2412_timeout",
+  "name": "LD2412 Timeout",
+  "state": "772 s",
+  "uom": "s",
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2450_timeout",
+  "name": "LD2450 Timeout",
+  "state": "5 s",
+  "uom": "s",
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2450_zone-1_x1",
+  "name": "LD2450 Zone-1 X1",
+  "state": "0 mm",
+  "uom": "mm",
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2450_zone-1_x2",
+  "name": "LD2450 Zone-1 X2",
+  "state": "0 mm",
+  "uom": "mm",
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2450_zone-1_y1",
+  "name": "LD2450 Zone-1 Y1",
+  "state": "0 mm",
+  "uom": "mm",
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2450_zone-1_y2",
+  "name": "LD2450 Zone-1 Y2",
+  "state": "0 mm",
+  "uom": "mm",
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2450_zone-2_x1",
+  "name": "LD2450 Zone-2 X1",
+  "state": "0 mm",
+  "uom": "mm",
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2450_zone-2_x2",
+  "name": "LD2450 Zone-2 X2",
+  "state": "0 mm",
+  "uom": "mm",
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2450_zone-2_y1",
+  "name": "LD2450 Zone-2 Y1",
+  "state": "0 mm",
+  "uom": "mm",
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2450_zone-2_y2",
+  "name": "LD2450 Zone-2 Y2",
+  "state": "0 mm",
+  "uom": "mm",
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2450_zone-3_x1",
+  "name": "LD2450 Zone-3 X1",
+  "state": "0 mm",
+  "uom": "mm",
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2450_zone-3_x2",
+  "name": "LD2450 Zone-3 X2",
+  "state": "0 mm",
+  "uom": "mm",
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2450_zone-3_y1",
+  "name": "LD2450 Zone-3 Y1",
+  "state": "0 mm",
+  "uom": "mm",
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-ld2450_zone-3_y2",
+  "name": "LD2450 Zone-3 Y2",
+  "state": "0 mm",
+  "uom": "mm",
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-scd40_humidity_offset",
+  "name": "SCD40 Humidity Offset",
+  "state": "0.0 %",
+  "uom": "%",
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "number-scd40_temperature_offset",
+  "name": "SCD40 Temperature Offset",
+  "state": "18.9 \u00b0C",
+  "uom": "\u00b0C",
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "select-firmware_type",
+  "name": "Firmware Type",
+  "state": "WiFi",
+  "uom": null,
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "select-ld2412_baud_rate",
+  "name": "LD2412 baud rate",
+  "state": "115200",
+  "uom": null,
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "select-ld2412_distance_resolution",
+  "name": "LD2412 Distance resolution",
+  "state": "0.75m",
+  "uom": null,
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "select-ld2412_hardware_output_pin_level",
+  "name": "LD2412 Hardware output pin level",
+  "state": "",
+  "uom": null,
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "select-ld2412_light_function",
+  "name": "LD2412 Light Function",
+  "state": "off",
+  "uom": null,
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "select-ld2450_baud_rate",
+  "name": "LD2450 Baud rate",
+  "state": "256000",
+  "uom": null,
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "select-ld2450_zone_type",
+  "name": "LD2450 Zone Type",
+  "state": "Disabled",
+  "uom": null,
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-co2",
+  "name": "CO2",
+  "state": "765 ppm",
+  "uom": "ppm",
+  "entity_category": 0,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-esp_temperature",
+  "name": "ESP Temperature",
+  "state": "59.7 \u00b0C",
+  "uom": "\u00b0C",
+  "entity_category": 2,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2412_detection_distance",
+  "name": "LD2412 Detection Distance",
+  "state": "150 cm",
+  "uom": "cm",
+  "entity_category": 0,
+  "updates_per_min": 46.0
+ },
+ {
+  "id": "sensor-ld2412_g00_move_energy",
+  "name": "LD2412 g00 move energy",
+  "state": "NA",
+  "uom": "%",
+  "entity_category": 2,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2412_g00_still_energy",
+  "name": "LD2412 g00 still energy",
+  "state": "NA",
+  "uom": "%",
+  "entity_category": 2,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2412_g01_move_energy",
+  "name": "LD2412 g01 move energy",
+  "state": "NA",
+  "uom": "%",
+  "entity_category": 2,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2412_g01_still_energy",
+  "name": "LD2412 g01 still energy",
+  "state": "NA",
+  "uom": "%",
+  "entity_category": 2,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2412_g02_move_energy",
+  "name": "LD2412 g02 move energy",
+  "state": "NA",
+  "uom": "%",
+  "entity_category": 2,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2412_g02_still_energy",
+  "name": "LD2412 g02 still energy",
+  "state": "NA",
+  "uom": "%",
+  "entity_category": 2,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2412_g03_move_energy",
+  "name": "LD2412 g03 move energy",
+  "state": "NA",
+  "uom": "%",
+  "entity_category": 2,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2412_g03_still_energy",
+  "name": "LD2412 g03 still energy",
+  "state": "NA",
+  "uom": "%",
+  "entity_category": 2,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2412_g04_move_energy",
+  "name": "LD2412 g04 move energy",
+  "state": "NA",
+  "uom": "%",
+  "entity_category": 2,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2412_g04_still_energy",
+  "name": "LD2412 g04 still energy",
+  "state": "NA",
+  "uom": "%",
+  "entity_category": 2,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2412_g05_move_energy",
+  "name": "LD2412 g05 move energy",
+  "state": "NA",
+  "uom": "%",
+  "entity_category": 2,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2412_g05_still_energy",
+  "name": "LD2412 g05 still energy",
+  "state": "NA",
+  "uom": "%",
+  "entity_category": 2,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2412_g06_move_energy",
+  "name": "LD2412 g06 move energy",
+  "state": "NA",
+  "uom": "%",
+  "entity_category": 2,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2412_g06_still_energy",
+  "name": "LD2412 g06 still energy",
+  "state": "NA",
+  "uom": "%",
+  "entity_category": 2,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2412_g07_move_energy",
+  "name": "LD2412 g07 move energy",
+  "state": "NA",
+  "uom": "%",
+  "entity_category": 2,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2412_g07_still_energy",
+  "name": "LD2412 g07 still energy",
+  "state": "NA",
+  "uom": "%",
+  "entity_category": 2,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2412_g08_move_energy",
+  "name": "LD2412 g08 move energy",
+  "state": "NA",
+  "uom": "%",
+  "entity_category": 2,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2412_g08_still_energy",
+  "name": "LD2412 g08 still energy",
+  "state": "NA",
+  "uom": "%",
+  "entity_category": 2,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2412_g09_move_energy",
+  "name": "LD2412 g09 move energy",
+  "state": "NA",
+  "uom": "%",
+  "entity_category": 2,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2412_g09_still_energy",
+  "name": "LD2412 g09 still energy",
+  "state": "NA",
+  "uom": "%",
+  "entity_category": 2,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2412_g10_move_energy",
+  "name": "LD2412 g10 move energy",
+  "state": "NA",
+  "uom": "%",
+  "entity_category": 2,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2412_g10_still_energy",
+  "name": "LD2412 g10 still energy",
+  "state": "NA",
+  "uom": "%",
+  "entity_category": 2,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2412_g11_move_energy",
+  "name": "LD2412 g11 move energy",
+  "state": "NA",
+  "uom": "%",
+  "entity_category": 2,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2412_g11_still_energy",
+  "name": "LD2412 g11 still energy",
+  "state": "NA",
+  "uom": "%",
+  "entity_category": 2,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2412_g12_move_energy",
+  "name": "LD2412 g12 move energy",
+  "state": "NA",
+  "uom": "%",
+  "entity_category": 2,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2412_g12_still_energy",
+  "name": "LD2412 g12 still energy",
+  "state": "NA",
+  "uom": "%",
+  "entity_category": 2,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2412_g13_move_energy",
+  "name": "LD2412 g13 move energy",
+  "state": "NA",
+  "uom": "%",
+  "entity_category": 2,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2412_g13_still_energy",
+  "name": "LD2412 g13 still energy",
+  "state": "NA",
+  "uom": "%",
+  "entity_category": 2,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2412_light",
+  "name": "LD2412 Light",
+  "state": "NA",
+  "uom": null,
+  "entity_category": 2,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2412_move_energy",
+  "name": "LD2412 Move Energy",
+  "state": "100 %",
+  "uom": "%",
+  "entity_category": 0,
+  "updates_per_min": 48.0
+ },
+ {
+  "id": "sensor-ld2412_moving_distance",
+  "name": "LD2412 Moving Distance",
+  "state": "150 cm",
+  "uom": "cm",
+  "entity_category": 0,
+  "updates_per_min": 48.0
+ },
+ {
+  "id": "sensor-ld2412_still_distance",
+  "name": "LD2412 Still Distance",
+  "state": "151 cm",
+  "uom": "cm",
+  "entity_category": 0,
+  "updates_per_min": 44.0
+ },
+ {
+  "id": "sensor-ld2412_still_energy",
+  "name": "LD2412 Still Energy",
+  "state": "100 %",
+  "uom": "%",
+  "entity_category": 0,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2450_moving_target_count",
+  "name": "LD2450 Moving Target Count",
+  "state": "0",
+  "uom": null,
+  "entity_category": 0,
+  "updates_per_min": 44.0
+ },
+ {
+  "id": "sensor-ld2450_presence_target_count",
+  "name": "LD2450 Presence Target Count",
+  "state": "1",
+  "uom": null,
+  "entity_category": 0,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2450_still_target_count",
+  "name": "LD2450 Still Target Count",
+  "state": "1",
+  "uom": null,
+  "entity_category": 0,
+  "updates_per_min": 44.0
+ },
+ {
+  "id": "sensor-ld2450_target-1_angle",
+  "name": "LD2450 Target-1 Angle",
+  "state": "25.7 \u00b0",
+  "uom": "\u00b0",
+  "entity_category": 0,
+  "updates_per_min": 52.0
+ },
+ {
+  "id": "sensor-ld2450_target-1_distance",
+  "name": "LD2450 Target-1 Distance",
+  "state": "876 mm",
+  "uom": "mm",
+  "entity_category": 0,
+  "updates_per_min": 52.0
+ },
+ {
+  "id": "sensor-ld2450_target-1_resolution",
+  "name": "LD2450 Target-1 Resolution",
+  "state": "360 mm",
+  "uom": "mm",
+  "entity_category": 0,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2450_target-1_speed",
+  "name": "LD2450 Target-1 Speed",
+  "state": "-320 mm/s",
+  "uom": "mm/s",
+  "entity_category": 0,
+  "updates_per_min": 52.0
+ },
+ {
+  "id": "sensor-ld2450_target-1_x",
+  "name": "LD2450 Target-1 X",
+  "state": "-385 mm",
+  "uom": "mm",
+  "entity_category": 0,
+  "updates_per_min": 52.0
+ },
+ {
+  "id": "sensor-ld2450_target-1_y",
+  "name": "LD2450 Target-1 Y",
+  "state": "800 mm",
+  "uom": "mm",
+  "entity_category": 0,
+  "updates_per_min": 50.0
+ },
+ {
+  "id": "sensor-ld2450_target-2_angle",
+  "name": "LD2450 Target-2 Angle",
+  "state": "NA",
+  "uom": "\u00b0",
+  "entity_category": 0,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2450_target-2_distance",
+  "name": "LD2450 Target-2 Distance",
+  "state": "NA",
+  "uom": "mm",
+  "entity_category": 0,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2450_target-2_resolution",
+  "name": "LD2450 Target-2 Resolution",
+  "state": "NA",
+  "uom": "mm",
+  "entity_category": 0,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2450_target-2_speed",
+  "name": "LD2450 Target-2 Speed",
+  "state": "NA",
+  "uom": "mm/s",
+  "entity_category": 0,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2450_target-2_x",
+  "name": "LD2450 Target-2 X",
+  "state": "NA",
+  "uom": "mm",
+  "entity_category": 0,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2450_target-2_y",
+  "name": "LD2450 Target-2 Y",
+  "state": "NA",
+  "uom": "mm",
+  "entity_category": 0,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2450_target-3_angle",
+  "name": "LD2450 Target-3 Angle",
+  "state": "NA",
+  "uom": "\u00b0",
+  "entity_category": 0,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2450_target-3_distance",
+  "name": "LD2450 Target-3 Distance",
+  "state": "NA",
+  "uom": "mm",
+  "entity_category": 0,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2450_target-3_resolution",
+  "name": "LD2450 Target-3 Resolution",
+  "state": "NA",
+  "uom": "mm",
+  "entity_category": 0,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2450_target-3_speed",
+  "name": "LD2450 Target-3 Speed",
+  "state": "NA",
+  "uom": "mm/s",
+  "entity_category": 0,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2450_target-3_x",
+  "name": "LD2450 Target-3 X",
+  "state": "NA",
+  "uom": "mm",
+  "entity_category": 0,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2450_target-3_y",
+  "name": "LD2450 Target-3 Y",
+  "state": "NA",
+  "uom": "mm",
+  "entity_category": 0,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2450_zone-1_all_target_count",
+  "name": "LD2450 Zone-1 All Target Count",
+  "state": "0",
+  "uom": null,
+  "entity_category": 0,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2450_zone-1_moving_target_count",
+  "name": "LD2450 Zone-1 Moving Target Count",
+  "state": "0",
+  "uom": null,
+  "entity_category": 0,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2450_zone-1_still_target_count",
+  "name": "LD2450 Zone-1 Still Target Count",
+  "state": "0",
+  "uom": null,
+  "entity_category": 0,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2450_zone-2_all_target_count",
+  "name": "LD2450 Zone-2 All Target Count",
+  "state": "0",
+  "uom": null,
+  "entity_category": 0,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2450_zone-2_moving_target_count",
+  "name": "LD2450 Zone-2 Moving Target Count",
+  "state": "0",
+  "uom": null,
+  "entity_category": 0,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2450_zone-2_still_target_count",
+  "name": "LD2450 Zone-2 Still Target Count",
+  "state": "0",
+  "uom": null,
+  "entity_category": 0,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2450_zone-3_all_target_count",
+  "name": "LD2450 Zone-3 All Target Count",
+  "state": "0",
+  "uom": null,
+  "entity_category": 0,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2450_zone-3_moving_target_count",
+  "name": "LD2450 Zone-3 Moving Target Count",
+  "state": "0",
+  "uom": null,
+  "entity_category": 0,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ld2450_zone-3_still_target_count",
+  "name": "LD2450 Zone-3 Still Target Count",
+  "state": "0",
+  "uom": null,
+  "entity_category": 0,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ltr390_light",
+  "name": "LTR390 Light",
+  "state": "6.4 lx",
+  "uom": "lx",
+  "entity_category": 0,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-ltr390_uv_index",
+  "name": "LTR390 UV Index",
+  "state": "0.00000 UVI",
+  "uom": "UVI",
+  "entity_category": 0,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-scd40_humidity",
+  "name": "SCD40 Humidity",
+  "state": "18.12 %",
+  "uom": "%",
+  "entity_category": 0,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-scd40_temperature",
+  "name": "SCD40 Temperature",
+  "state": "21.64 \u00b0C",
+  "uom": "\u00b0C",
+  "entity_category": 0,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "sensor-uptime",
+  "name": "Uptime",
+  "state": "17559582 s",
+  "uom": "s",
+  "entity_category": 2,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "switch-ld2412_bluetooth",
+  "name": "LD2412 Bluetooth",
+  "state": "ON",
+  "uom": null,
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "switch-ld2412_engineering_mode",
+  "name": "LD2412 Engineering Mode",
+  "state": "OFF",
+  "uom": null,
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "switch-ld2450_bluetooth",
+  "name": "LD2450 Bluetooth",
+  "state": "ON",
+  "uom": null,
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "switch-ld2450_multi_target_tracking",
+  "name": "LD2450 Multi Target Tracking",
+  "state": "ON",
+  "uom": null,
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "switch-reduce_db_reporting",
+  "name": "Reduce DB Reporting",
+  "state": "OFF",
+  "uom": null,
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "switch-scd40_automatic_self_calibration",
+  "name": "SCD40 Automatic Self Calibration",
+  "state": "ON",
+  "uom": null,
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "text_sensor-apollo_firmware_version",
+  "name": "Apollo Firmware Version",
+  "state": "26.3.2.1",
+  "uom": null,
+  "entity_category": 2,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "text_sensor-esphome_version",
+  "name": "ESPHome Version",
+  "state": "2026.3.1 (config hash 0xa122c6d8)",
+  "uom": null,
+  "entity_category": 2,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "text_sensor-ip_address",
+  "name": "IP Address",
+  "state": "10.0.1.211",
+  "uom": null,
+  "entity_category": 2,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "text_sensor-ld2412_bt_mac",
+  "name": "LD2412 BT MAC",
+  "state": "9C:69:00:00:00:00",
+  "uom": null,
+  "entity_category": 2,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "text_sensor-ld2412_firmware",
+  "name": "LD2412 Firmware",
+  "state": "",
+  "uom": null,
+  "entity_category": 2,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "text_sensor-ld2450_bt_mac",
+  "name": "LD2450 BT MAC",
+  "state": "23:BB:FF:1E:78:1A",
+  "uom": null,
+  "entity_category": 2,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "text_sensor-ld2450_firmware",
+  "name": "LD2450 Firmware",
+  "state": "2.04.23101915",
+  "uom": null,
+  "entity_category": 2,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "text_sensor-ld2450_target-1_direction",
+  "name": "LD2450 Target-1 Direction",
+  "state": "Approaching",
+  "uom": null,
+  "entity_category": 0,
+  "updates_per_min": 262.0
+ },
+ {
+  "id": "text_sensor-ld2450_target-2_direction",
+  "name": "LD2450 Target-2 Direction",
+  "state": "NA",
+  "uom": null,
+  "entity_category": 0,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "text_sensor-ld2450_target-3_direction",
+  "name": "LD2450 Target-3 Direction",
+  "state": "NA",
+  "uom": null,
+  "entity_category": 0,
+  "updates_per_min": 0.0
+ },
+ {
+  "id": "update-firmware_update",
+  "name": "Firmware Update",
+  "state": "NO UPDATE",
+  "uom": null,
+  "entity_category": 1,
+  "updates_per_min": 0.0
+ }
+]
