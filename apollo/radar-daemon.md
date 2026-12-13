@@ -1,0 +1,70 @@
+# ph4_radar — radar digest daemon (design)
+
+Same pattern as `ph4_bark`: a systemd service samples continuously, aggregates
+over a window, and publishes **digests** to MQTT with HA auto-discovery. HA and
+its recorder see a handful of low-rate sensors instead of ~20 updates/s of raw
+target coordinates.
+
+```
+R_PRO-1 ──native API (aioesphomeapi, push)──► ph4_radar on rock5
+   │                                            ├─ frame assembler (latest-state, 4 Hz tick)
+   │                                            ├─ tracker / zone engine / stats windows
+   │                                            ├─► MQTT  ph4radar/study/{state,digest,event} ──► HA (auto-discovery)
+   │                                            └─► Influx 1.8 `radar_raw` (14 d retention, optional) ──► Grafana heatmaps
+   └──native API──► HA ESPHome integration (keeps config/buttons/env sensors; raw target entities DISABLED in HA)
+```
+
+## Input
+- **aioesphomeapi** subscription (ESPHome allows several API clients, so HA stays connected).
+  Encryption key from `/etc/ph4radar.env` (`ESPHOME_API_KEY`), never in code.
+- Alternative with no deps: `/events` SSE as in `tools/dump_entities.py` (needs web_server, which we want locked down → second choice).
+- Rate limit: the Apollo firmware pushes each target attribute at ~1 Hz (device-side throttle). That is enough for
+  occupancy, dwell and zones. Smooth tracks/heatmaps need a firmware overlay with a lower `ld2450` throttle (~200 ms), see PLAN §5.
+
+## Frame assembly
+ESPHome pushes per-entity updates, not frames. Keep a latest-value table per target
+(x, y, speed, distance, resolution) + LD2412 (presence, still/move distance+energy) and
+sample it on a fixed 4 Hz tick into a `Frame(ts, targets[≤3], ld2412)`. A target is
+dropped when its coordinates go NA or stop updating for > 2 s.
+
+## Processing
+- **Zones as polygons in the daemon config**, not limited to the 3 rectangles the LD2450 supports
+  (desk, door, sofa, pet bed, window…). Coordinates in mm, sensor frame.
+- **Tracker**: nearest-neighbour association frame-to-frame (LD2450 target slots can swap),
+  gives track ids, track start/end, path length.
+- **Entry/exit**: track born or dies inside the door polygon / at the edge of view.
+- **Fused occupancy**: LD2450 any target OR (LD2412 still presence AND still energy > E), with hold time.
+- **Ghost detection**: track with ~zero x/y variance for > N min and no LD2412 support.
+- Pet handling (experimental): tag tracks in pet zones; keep raw frames in Influx to try classifying later
+  (speed profile, track shape). Not reliable enough for alarms.
+
+## Outputs (MQTT, JSON, HA discovery like ph4_bark)
+| Topic | When | Fields |
+|---|---|---|
+| `ph4radar/study/state` | on change (debounced, max 1/s), retained | `occupied`, `people_count` (median of last 3 s), `zone_<name>` occupied flags |
+| `ph4radar/study/event` | immediately, not retained | `entry`, `exit`, `presence_start`, `presence_end`, `ghost_suspected` (for alarms) |
+| `ph4radar/study/digest` | every 60 s | `count_max/mean`, `occupied_s`, `nearest_mm_min/mean`, `speed_mean/max`, `moving_s`, `path_m`, `tracks_started`, `entries`, `exits`, `zone_<name>_dwell_s`, `ld2412_agree_ratio`, `frames`, `gaps`, `last_frame_age_s` |
+| `ph4radar/study/status` | LWT | `online` / `offline` |
+
+Recorder: keep `state` + `digest` sensors (≈ 1/min). `event` → HA event entities / device triggers.
+
+## Raw store (optional)
+Influx DB `radar`, retention policy `raw` 14 d: one point per frame per target
+`target,track=<id>,zone=<z> x=,y=,speed=,dist=` → Grafana XY scatter and daily heatmaps.
+Continuous query → 1-min rollups with infinite retention.
+
+## Deployment (mirrors ph4_bark)
+- Package `ph4_radar/` in this repo (`ph4_radar/ph4_radar/*.py`, `setup.py`, `README.md`).
+- `ph4radar.service` (dedicated `ph4radar` system user, `Restart=always`, `EnvironmentFile=/etc/ph4radar.env`).
+- `config.yaml`: device host, zones, thresholds, windows. Secrets only in the env file:
+  `ESPHOME_API_KEY`, `MQTT_BROKER`, `MQTT_USER`, `MQTT_PASSWORD`, `INFLUX_URL`, `INFLUX_USER`, `INFLUX_PASSWORD`.
+- Re-send discovery when HA publishes `homeassistant/status = online` (fixes the "discovery only once" gap in ph4_bark).
+- Unit tests: tracker, zones, digest windows fed with recorded frames
+  (record a session with a `--record frames.jsonl` flag, replay in tests).
+
+## Milestones
+1. Collector + frame assembler + `--record` (validate rates, slot swaps).
+2. Zones + fused occupancy + `state` topic → HA.
+3. Digest windows + discovery + systemd install.
+4. Tracker, entries/exits, events → alarm automations.
+5. Influx raw + Grafana heatmap; firmware throttle overlay if 1 Hz is too coarse.

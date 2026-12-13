@@ -5,7 +5,7 @@ import socket
 import time
 from queue import Queue
 from threading import Thread
-from typing import Union
+from typing import Optional, Union
 
 import librosa
 import numpy as np
@@ -30,6 +30,9 @@ def str2bool(value: Union[None, bool, str]) -> bool:
 
 class Bark:
     BIRTH_TOPIC = "homeassistant/status"
+    # HA recommends a short delay after its birth message before re-sending discovery/state,
+    # so it has finished subscribing to the discovery topics.
+    REDISCOVERY_DELAY = 3.0
 
     def __init__(self):
         self.mqtt_client = None
@@ -37,6 +40,7 @@ class Bark:
         self.mqtt_port = 1883
         self.mqtt_topic_recv = self.build_mqtt_topic()
         self.mqtt_topic_sub = self.mqtt_topic_recv + "/sub"
+        self.mqtt_topic_avail = self.mqtt_topic_recv + "/status"
 
         # Parameters
         self.sampling_rate = 44100  # 22050  # Hz
@@ -50,7 +54,8 @@ class Bark:
         self.aggregation_type = "mean"  # Can be 'mean' or 'max'
         self.chunk_duration = 5  # Duration of each audio chunk in seconds
         self.queue_size = 300  # Maximum number of chunks to store in the queue
-        self.discovery_sent = False
+        self.discovery_due_at: Optional[float] = None  # when to (re)send discovery; None = not pending
+        self.last_payload: Optional[dict] = None  # re-published after HA restart, state topic is not retained
         self.add_host_suffix = str2bool(os.getenv("ADD_HOST_SUFFIX", "0"))
 
     @classmethod
@@ -64,30 +69,64 @@ class Bark:
     def create_mqtt_client(self):
         client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION1, self.mqtt_topic_recv)
         client.on_message = self.mqtt_callback
+        client.on_connect = self.on_connect
+        client.on_disconnect = self.on_disconnect
+        # Broker marks us offline if the daemon dies; HA shows the entities as unavailable.
+        client.will_set(self.mqtt_topic_avail, "offline", retain=True)
         client.connect(self.mqtt_broker, self.mqtt_port, keepalive=60)
+        return client
+
+    def on_connect(self, client, userdata, flags, rc):
+        print(f"MQTT connected, {rc=}")
+        if rc != 0:
+            return
+        # Subscriptions do not survive a reconnect to a restarted broker, so (re)subscribe here.
         client.subscribe(self.mqtt_topic_sub)
         client.subscribe(self.BIRTH_TOPIC)
-        return client
+        client.publish(self.mqtt_topic_avail, "online", retain=True)
+        self.schedule_discovery(0)
+
+    def on_disconnect(self, client, userdata, rc):
+        print(f"MQTT disconnected, {rc=}")
 
     def mqtt_callback(self, client, userdata, message, *args, **kwargs):
         topic = message.topic
         payload = message.payload.decode()
         print(f"Received MQTT message: {client=}, {userdata=}, {message=}, {topic=}, {payload=}")
-        if topic == self.BIRTH_TOPIC and payload == "online":
-            self.discovery_sent = False
+        if topic == self.BIRTH_TOPIC and payload.strip() == "online":
+            # HA (re)started: re-announce entities and push the last state, so HA does not wait
+            # for the next aggregation window (~60 s) to show values.
+            self.schedule_discovery(self.REDISCOVERY_DELAY)
 
-    def publish_msg(self, topic: str, message: str):
-        self.mqtt_client.publish(topic, message)
+    def schedule_discovery(self, delay: float):
+        self.discovery_due_at = time.time() + delay
+
+    def maybe_send_discovery(self):
+        if self.discovery_due_at is None or time.time() < self.discovery_due_at:
+            return
+        self.discovery_due_at = None
+        self.send_auto_discovery(self.mqtt_topic_recv)
+        if self.last_payload is not None:
+            self.publish_msg(self.mqtt_topic_recv, json.dumps(self.last_payload))
+
+    def reconnect(self, reason):
+        print(f"MQTT connection lost ({reason}), reconnecting")
+        try:
+            self.mqtt_client.reconnect()  # on_connect re-subscribes and re-sends discovery
+        except Exception as e:
+            print(f"MQTT reconnect failed: {e}")
+            time.sleep(5)
+
+    def publish_msg(self, topic: str, message: str, retain: bool = False):
+        self.mqtt_client.publish(topic, message, retain=retain)
         print(f"Published {topic}:", message)
 
     def publish_payload(self, topic: str, payload: dict):
-        self.send_auto_discovery(topic, payload)
+        self.maybe_send_discovery()
+        self.last_payload = payload
         self.publish_msg(topic, json.dumps(payload))
 
-    def send_auto_discovery(self, topic: str, payload: dict):
-        if self.discovery_sent:
-            return
-
+    def send_auto_discovery(self, topic: str):
         # Published fields descriptors
         desc = (
             [
@@ -111,6 +150,7 @@ class Bark:
                 "unit_of_measurement": unit,
                 "value_template": "{{ value_json.%s }}" % value,
                 "json_attributes_topic": topic,
+                "availability_topic": self.mqtt_topic_avail,
                 "unique_id": unique_id,
                 "device": {
                     "identifiers": [get_hostname()],
@@ -119,10 +159,8 @@ class Bark:
                     "model": "Bark",
                 },
             }
-            self.publish_msg(discovery_topic, json.dumps(discovery_payload))
-            print(f"Published auto-discovery to {discovery_topic}: {discovery_payload}")
-
-        self.discovery_sent = True
+            # Retained, so HA also picks the entities up after a restart even if the birth message is missed.
+            self.publish_msg(discovery_topic, json.dumps(discovery_payload), retain=True)
 
     def publish(self, metrics):
         # Convert numpy arrays to lists and numpy types to native Python types for JSON serialization
@@ -293,10 +331,14 @@ class Bark:
             tstart = time.time()
             while time.time() - tstart < 60:
                 try:
-                    self.mqtt_client.loop(timeout=1.0)  # Process network events
+                    rc = self.mqtt_client.loop(timeout=1.0)  # Process network events
+                    if rc != mqtt.MQTT_ERR_SUCCESS:
+                        self.reconnect(mqtt.error_string(rc))
                 except Exception as e:
                     print(f"Error in MQTT loop {e}")
-                    break
+                    self.reconnect(e)
+
+                self.maybe_send_discovery()
 
                 while not publish_queue.empty():
                     try:
