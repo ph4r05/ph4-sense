@@ -6,7 +6,14 @@ enabled later, set APOLLO_WEB_USER / APOLLO_WEB_PASSWORD in .env (never hardcode
 
     python3 apollo/tools/dump_entities.py [host] [--seconds 12] [--json out.json] [--md out.md]
 """
-import argparse, base64, json, os, socket, sys, time, urllib.request
+import argparse
+import base64
+import json
+import os
+import socket
+import sys
+import time
+import urllib.request
 
 
 def load_dotenv(path=".env"):
@@ -55,19 +62,26 @@ def main():
     rows = []
     for k in sorted(seen):
         d = seen[k]
-        rows.append({
-            "id": k, "name": d.get("name"), "state": d.get("state"), "uom": d.get("uom"),
-            "entity_category": d.get("entity_category"),
-            "updates_per_min": round((updates[k] - 1) * 60 / a.seconds, 1),
-        })
+        rows.append(
+            {
+                "id": k,
+                "name": d.get("name"),
+                "state": d.get("state"),
+                "uom": d.get("uom"),
+                "entity_category": d.get("entity_category"),
+                "updates_per_min": round((updates[k] - 1) * 60 / a.seconds, 1),
+            }
+        )
     if a.json:
         json.dump(rows, open(a.json, "w"), indent=1)
     out = ["| id | name | state | upd/min |", "|---|---|---|---|"]
     out += [f"| `{r['id']}` | {r['name'] or ''} | {r['state']} | {r['updates_per_min']} |" for r in rows]
     text = "\n".join(out) + "\n"
     if a.md:
-        open(a.md, "w").write(f"# R_PRO-1 entity snapshot ({a.host}, {time.strftime('%Y-%m-%d %H:%M')})\n\n"
-                              f"Sampled {a.seconds:.0f}s. upd/min = state pushes seen (first one is the initial dump).\n\n" + text)
+        open(a.md, "w").write(
+            f"# R_PRO-1 entity snapshot ({a.host}, {time.strftime('%Y-%m-%d %H:%M')})\n\n"
+            f"Sampled {a.seconds:.0f}s. upd/min = state pushes seen (first one is the initial dump).\n\n" + text
+        )
     else:
         sys.stdout.write(text)
     print(f"{len(rows)} entities", file=sys.stderr)

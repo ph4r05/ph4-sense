@@ -6,10 +6,12 @@ Pumps controlled over MQTT. Uses the regular `ph4_sense` app, so sensors work to
 
 ## Install
 ```shell
-mpremote cp -r ph4_sense/ :
-mpremote cp isense_esp32_plant/plant.py isense_esp32_plant/main.py isense_esp32_plant/boot.py :
-mpremote cp isense_esp32_plant/config.json :     # create it from config-example.json
+tools/deploy_esp32.sh isense_esp32_plant --install     # first time
+tools/deploy_esp32.sh isense_esp32_plant               # update the code
+tools/deploy_esp32.sh isense_esp32_plant --config      # update code and config.json
 ```
+The config comes from `private/isense_esp32_plant/config.json` and `.env`, see "Device configs" in the
+[main README](../README.md#device-configs), or from `isense_esp32_plant/config.json` (start with `config-example.json`).
 
 ## Config `water`
 

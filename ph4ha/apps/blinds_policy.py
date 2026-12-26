@@ -15,15 +15,15 @@ and get back the concrete (pos, tilt) action per blind.
 This module deliberately depends only on the standard library + PyYAML so it can be
 imported from unit tests without pulling AppDaemon.
 """
+
 from __future__ import annotations
 
 import ast
 import os
-from dataclasses import dataclass, field
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence
+from dataclasses import dataclass
+from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 import yaml
-
 
 # ---------------------------------------------------------------------------
 # Data types
@@ -103,9 +103,7 @@ def eval_expr(expr: Optional[str], context: Mapping[str, Any]) -> Any:
 
     for node in ast.walk(tree):
         if not isinstance(node, _ALLOWED_NODES):
-            raise PolicyError(
-                f"Disallowed expression construct {type(node).__name__} in: {expr!r}"
-            )
+            raise PolicyError(f"Disallowed expression construct {type(node).__name__} in: {expr!r}")
     return _eval_node(tree.body, context)
 
 
@@ -174,16 +172,10 @@ class BlindsPolicy:
         if not isinstance(config, Mapping):
             raise PolicyError("Top-level policy config must be a mapping")
         self.all_blinds: List[str] = list(all_blinds)
-        self.tilts: Dict[str, float] = {
-            k: float(v) for k, v in (config.get("tilts") or {}).items()
-        }
+        self.tilts: Dict[str, float] = {k: float(v) for k, v in (config.get("tilts") or {}).items()}
         self.input_bindings: Dict[str, str] = dict(config.get("inputs") or {})
-        self.groups: Dict[str, List[str]] = {
-            k: list(v) for k, v in (config.get("blind_groups") or {}).items()
-        }
-        self.presets: Dict[str, dict] = {
-            k: dict(v) for k, v in (config.get("presets") or {}).items()
-        }
+        self.groups: Dict[str, List[str]] = {k: list(v) for k, v in (config.get("blind_groups") or {}).items()}
+        self.presets: Dict[str, dict] = {k: dict(v) for k, v in (config.get("presets") or {}).items()}
         raw_scenes = dict(config.get("scenes") or {})
         self.scenes: Dict[str, dict] = self._resolve_inheritance(raw_scenes)
         self._validate()
@@ -191,9 +183,7 @@ class BlindsPolicy:
     # ----- factories -----
 
     @classmethod
-    def from_yaml_file(
-        cls, path: str, all_blinds: Sequence[str]
-    ) -> "BlindsPolicy":
+    def from_yaml_file(cls, path: str, all_blinds: Sequence[str]) -> "BlindsPolicy":
         if not os.path.isfile(path):
             raise PolicyError(f"Policy file not found: {path}")
         with open(path, "r", encoding="utf-8") as f:
@@ -201,9 +191,7 @@ class BlindsPolicy:
         return cls(cfg, all_blinds)
 
     @classmethod
-    def from_dict(
-        cls, cfg: Mapping[str, Any], all_blinds: Sequence[str]
-    ) -> "BlindsPolicy":
+    def from_dict(cls, cfg: Mapping[str, Any], all_blinds: Sequence[str]) -> "BlindsPolicy":
         return cls(cfg, all_blinds)
 
     # ----- public API -----
@@ -220,9 +208,7 @@ class BlindsPolicy:
             return []
         return list(self.scenes[scene].get("on_apply") or [])
 
-    def evaluate(
-        self, scene: str, context: Mapping[str, Any]
-    ) -> Dict[str, Action]:
+    def evaluate(self, scene: str, context: Mapping[str, Any]) -> Dict[str, Action]:
         """Resolve a scene to per-blind concrete actions.
 
         Returns a dict mapping blind name -> Action. Blinds that resolve to
@@ -274,9 +260,7 @@ class BlindsPolicy:
             raise PolicyError(f"Unknown blind: {key!r}")
         return [key]
 
-    def _resolve_action(
-        self, spec: Any, ctx: Mapping[str, Any]
-    ) -> Optional[Action]:
+    def _resolve_action(self, spec: Any, ctx: Mapping[str, Any]) -> Optional[Action]:
         if spec is None:
             return None
         if isinstance(spec, list):
@@ -289,29 +273,21 @@ class BlindsPolicy:
             return self._resolve_action_mapping(spec, ctx)
         raise PolicyError(f"Unsupported action spec: {spec!r}")
 
-    def _resolve_rule_list(
-        self, rules: list, ctx: Mapping[str, Any]
-    ) -> Optional[Action]:
+    def _resolve_rule_list(self, rules: list, ctx: Mapping[str, Any]) -> Optional[Action]:
         for rule in rules:
             if not isinstance(rule, Mapping):
                 raise PolicyError(f"Rule must be a mapping: {rule!r}")
             if "default" in rule:
                 return self._resolve_action(rule["default"], ctx)
             if "when" not in rule:
-                raise PolicyError(
-                    f"Rule must have either 'when' or 'default': {rule!r}"
-                )
+                raise PolicyError(f"Rule must have either 'when' or 'default': {rule!r}")
             if eval_expr(rule["when"], ctx):
                 if "action" not in rule:
-                    raise PolicyError(
-                        f"Rule with 'when' must specify 'action': {rule!r}"
-                    )
+                    raise PolicyError(f"Rule with 'when' must specify 'action': {rule!r}")
                 return self._resolve_action(rule["action"], ctx)
         return None  # no match, no default
 
-    def _resolve_action_mapping(
-        self, spec: Mapping[str, Any], ctx: Mapping[str, Any]
-    ) -> Action:
+    def _resolve_action_mapping(self, spec: Mapping[str, Any], ctx: Mapping[str, Any]) -> Action:
         if spec.get("skip"):
             return Action.skip_action()
 
@@ -395,9 +371,7 @@ class BlindsPolicy:
             return dict(spec)
         parent_name = spec["inherits"]
         if parent_name not in scenes:
-            raise PolicyError(
-                f"Scene {name!r} inherits from unknown scene {parent_name!r}"
-            )
+            raise PolicyError(f"Scene {name!r} inherits from unknown scene {parent_name!r}")
         parent_spec = scenes[parent_name]
         if not isinstance(parent_spec, Mapping):
             raise PolicyError(f"Parent scene {parent_name!r} must be a mapping")
@@ -406,11 +380,7 @@ class BlindsPolicy:
         for k, v in spec.items():
             if k == "inherits":
                 continue
-            if (
-                k in ("blinds", "set")
-                and isinstance(v, Mapping)
-                and isinstance(merged.get(k), Mapping)
-            ):
+            if k in ("blinds", "set") and isinstance(v, Mapping) and isinstance(merged.get(k), Mapping):
                 merged[k] = {**merged[k], **v}
             else:
                 merged[k] = v
@@ -425,9 +395,7 @@ class BlindsPolicy:
         for gname, members in self.groups.items():
             for m in members:
                 if m not in self.all_blinds:
-                    raise PolicyError(
-                        f"Group {gname!r} contains unknown blind: {m!r}"
-                    )
+                    raise PolicyError(f"Group {gname!r} contains unknown blind: {m!r}")
         for sname, spec in self.scenes.items():
             if not isinstance(spec, Mapping):
                 raise PolicyError(f"Scene {sname!r} must be a mapping")
@@ -439,9 +407,7 @@ class BlindsPolicy:
                     continue
                 if isinstance(k, str) and k.startswith("@"):
                     if k[1:] not in self.groups:
-                        raise PolicyError(
-                            f"Scene {sname!r}: unknown group {k!r}"
-                        )
+                        raise PolicyError(f"Scene {sname!r}: unknown group {k!r}")
                     continue
                 if k not in self.all_blinds:
                     raise PolicyError(f"Scene {sname!r}: unknown blind {k!r}")

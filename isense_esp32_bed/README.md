@@ -1,20 +1,15 @@
 # Local instance
 
-Update a board that is already configured (USB). Checks it is the `bed` board, backs up its files to
-`isense_esp32_bed/build/` (git-ignored), copies `ph4_sense/`, `main.py`, `boot.py`, and keeps the board's `config.json`:
+Checks it is the right board, backs up its files to `isense_esp32_bed/build/` (git-ignored), copies `ph4_sense/`, `main.py`, `boot.py`:
 ```shell
-isense_esp32_bed/deploy.sh                      # or: deploy.sh /dev/cu.usbserial-XXXX
+isense_esp32_bed/deploy.sh               # update the code, keep the config.json of the board
+isense_esp32_bed/deploy.sh --config      # also write config.json, for example after a new WiFi password
+isense_esp32_bed/deploy.sh --install     # first install of an empty board
 ```
+Add a serial device (`/dev/cu.usbserial-XXXX`) if several boards are connected. The backup contains the WiFi password, delete old ones.
 
-First install
-```shell
-# whole library, recursively (brings the mods/ subdirectory with per-sensor modules)
-mpremote cp -r ph4_sense/ :
-# instance files; create config.json from config-example.json first
-mpremote cp isense_esp32_bed/main.py :
-mpremote cp isense_esp32_bed/boot.py :
-mpremote cp isense_esp32_bed/config.json :
-```
+`config.json` is made right before the copy from `private/isense_esp32_bed/config.json` and `.env`, see "Device configs" in the
+[main README](../README.md#device-configs). Without a private template: create `isense_esp32_bed/config.json` from `config-example.json`.
 
 ```shell
 # UDP monitor

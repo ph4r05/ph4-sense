@@ -72,7 +72,7 @@
   name: Blinds Early Morning Context
   entities: { }
   icon: mdi:blinds
-  metadata: { }  
+  metadata: { }
 - id: 'scene-living-down-open'
   name: Blinds Living Down Open
   entities: { }

@@ -1,0 +1,9 @@
+# What the tests import. The hardware packages of setup.py are not needed.
+coloredlogs
+numpy
+paho-mqtt
+ph4-monitlib
+psutil
+pytest
+pyyaml
+requests

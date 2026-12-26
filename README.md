@@ -51,6 +51,20 @@ see [docs/sensor-refactoring.md](docs/sensor-refactoring.md) for the architectur
 
 ESP32 config is json (yaml not supported). ESP32 supports connecting to the WiFi, you have to thus specify SSID and Passphrase to connect to.
 
+### Device configs
+Real configs are never committed here. A template without passwords is in a private repo, checked out as `private/`, and the
+passwords are in `.env` (see [.env.example](.env.example)):
+
+```json
+"wifi": { "ssid": "net", "passphrase": "{{WIFI_PASSWORD}}" }
+```
+
+- ESP32: `tools/deploy_esp32.sh <instance> --config` fills it in and copies it to the board, no copy stays on the computer.
+- Raspberry PI, ESPHome or by hand: `tools/render_config.py <instance>` writes `<instance>/config.*` (git-ignored). Run it before
+  `install.sh` or `esphome run`. `--all --check` shows which files are out of date.
+
+Without a private repo, create `<instance>/config.json` or `config.yaml` from the example, all tools use it.
+
 ## Project structure
 
 - [ph4_sense](ph4_sense) base library package, compatible with both Micropython and Python 3.10+.
