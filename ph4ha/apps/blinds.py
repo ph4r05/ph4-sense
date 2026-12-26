@@ -10,6 +10,7 @@ import requests
 
 # Policy engine lives next to this file in the AppDaemon apps directory.
 from blinds_policy import Action, BlindsPolicy, PolicyError
+from lux_dusk import LuxDuskDetector
 
 
 class BlindsState(Enum):
@@ -131,6 +132,17 @@ class Blinds(hass.Hass):
 
         self.holiday_checker = CzechHolidayChecker()
 
+        # Optional dusk from a light sensor (apps.yaml `lux_dusk`), the dusk timer stays as the fallback
+        self.lux_dusk: Optional[LuxDuskDetector] = None
+        self.lux_dusk_sensor: Optional[str] = None
+        self.lux_dusk_earliest: datetime.time = datetime.time(hour=13)
+        self.lux_dusk_after_pre_dusk = datetime.timedelta(minutes=10)
+        self.lux_dusk_blind: Optional[str] = None  # the blind in front of the sensor
+        self.lux_dusk_min_position = 90  # [%] lux counts when that blind is at least this far up ...
+        self.lux_dusk_flat_tilt: Tuple[float, float] = (30.0, 70.0)  # [%] ... or its slats are about flat (vented)
+        self.lux_dusk_blind_up: Optional[bool] = None  # last seen, to log changes only
+        self.dusk_done_on: Optional[datetime.date] = None
+
     def initialize(self):
         self.blinds = {x["name"]: x for x in self.args["blinds"]}
         self._load_policy()
@@ -208,6 +220,8 @@ class Blinds(hass.Hass):
         self.listen_state(self.update_tilt, self.field_tilt)
         self.listen_state(self.update_blind_dusk_offset, self.field_dusk_offset)
         self.listen_state(self.update_blind_pre_dusk_offset, self.field_blinds_pre_dusk_offset)
+
+        self.setup_lux_dusk()
 
         # Listen to scene changes
         self.listen_event(self.scene_activated, "call_service", domain="scene", service="turn_on")
@@ -870,12 +884,115 @@ class Blinds(hass.Hass):
         return self.apply_scene("blinds_morning_context")
 
     def blinds_on_dusk_event(self, entity=None, attribute=None, old=None, new=None, kwargs=None):
+        today = self.local_now().date()
+        if self.dusk_done_on == today:
+            self.log("Dusk timer: dusk already handled today (light sensor), skipping")
+            return
+        return self.run_dusk("timer")
+
+    def run_dusk(self, source: str):
         # `requires:` in the policy YAML enforces the same gates; this log line
         # keeps parity with the previous behavior.
         if not self.dusk_automation_enabled or not self.automation_enabled:
             self.log(f"Dusk automation disabled, {self.dusk_automation_enabled=}, {self.automation_enabled=}")
             return
+        today = self.local_now().date()
+        self.dusk_done_on = today
+        if self.lux_dusk is not None:
+            self.lux_dusk.mark_done(today)
+        self.log(f"Dusk from {source}")
         return self.apply_scene("blinds_dusk", keep=self.manually_moved)
+
+    # ------------------------------------------------------------------
+    # Dusk from a light sensor
+    # ------------------------------------------------------------------
+    @staticmethod
+    def local_now() -> datetime.datetime:
+        return datetime.datetime.now(datetime.timezone.utc).astimezone()
+
+    def setup_lux_dusk(self):
+        """apps.yaml lux_dusk: {sensor, blind, min_position, threshold, hold_min, earliest}. Absent = off."""
+        cfg = self.args.get("lux_dusk") if isinstance(self.args, dict) else None
+        if not cfg or not cfg.get("sensor"):
+            return
+        self.lux_dusk_sensor = cfg["sensor"]
+        self.lux_dusk = LuxDuskDetector(
+            threshold=float(cfg.get("threshold", 2.0)),
+            hold=datetime.timedelta(minutes=float(cfg.get("hold_min", 5))),
+        )
+        if cfg.get("earliest"):
+            self.lux_dusk_earliest = datetime.time.fromisoformat(str(cfg["earliest"]))
+        self.lux_dusk_blind = cfg.get("blind")
+        self.lux_dusk_min_position = int(cfg.get("min_position", self.lux_dusk_min_position))
+        if cfg.get("flat_tilt"):
+            lo, hi = cfg["flat_tilt"]
+            self.lux_dusk_flat_tilt = (float(lo), float(hi))
+        if self.lux_dusk_blind and self.lux_dusk_blind not in (self.blinds or {}):
+            self.log(f"Lux dusk: unknown blind {self.lux_dusk_blind!r}, not checking its position")
+            self.lux_dusk_blind = None
+        self.listen_state(self.on_lux, self.lux_dusk_sensor)
+        self.log(
+            f"Lux dusk on {self.lux_dusk_sensor}: below {self.lux_dusk.threshold} lx for {self.lux_dusk.hold}"
+            f", not before {self.lux_dusk_earliest} and pre-dusk + {self.lux_dusk_after_pre_dusk}"
+            f", only while {self.lux_dusk_blind} is at least {self.lux_dusk_min_position}% up"
+            f" or its tilt is {self.lux_dusk_flat_tilt[0]:g}-{self.lux_dusk_flat_tilt[1]:g}%"
+        )
+
+    def lux_blind_up(self) -> bool:
+        """True when the sensor sees daylight through the blind in front of it: the blind is up, or down with
+        about flat slats (vented, the most light a lowered blind lets in). Closed slats or unknown: False."""
+        if not self.lux_dusk_blind:
+            return True
+        ha_name = self.blinds[self.lux_dusk_blind].get("ha_name", "")
+        entity = "cover." + ha_name.replace("-", "_")
+
+        def num(attr):
+            try:
+                return float(self.get_state(entity, attribute=attr))
+            except (TypeError, ValueError):
+                return None
+
+        pos, tilt = num("current_position"), num("current_tilt_position")
+        if pos is not None and pos >= self.lux_dusk_min_position:
+            return True
+        lo, hi = self.lux_dusk_flat_tilt
+        return pos is not None and tilt is not None and lo <= tilt <= hi
+
+    def lux_dusk_window(self, now: datetime.datetime) -> Tuple[datetime.datetime, datetime.datetime]:
+        """From the earliest time (and after the pre-dusk full open, so the blinds are up) to midnight."""
+        start = now.replace(
+            hour=self.lux_dusk_earliest.hour, minute=self.lux_dusk_earliest.minute, second=0, microsecond=0
+        )
+        pre = self.pre_dusk_adjusted_time
+        if self.full_open_automation_enabled and pre is not None:
+            pre = pre.astimezone(now.tzinfo) if pre.tzinfo else pre.replace(tzinfo=now.tzinfo)
+            if pre.date() == now.date():
+                start = max(start, pre + self.lux_dusk_after_pre_dusk)
+        end = now.replace(hour=0, minute=0, second=0, microsecond=0) + datetime.timedelta(days=1)
+        return start, end
+
+    def on_lux(self, entity=None, attribute=None, old=None, new=None, kwargs=None):
+        if self.lux_dusk is None:
+            return
+        try:
+            now = self.local_now()
+            if self.dusk_done_on == now.date():
+                return
+            up = self.lux_blind_up()
+            if up != self.lux_dusk_blind_up:
+                self.log(
+                    f"Lux dusk: {self.lux_dusk_blind} {'open, using' if up else 'closed, ignoring'} the light sensor"
+                )
+                self.lux_dusk_blind_up = up
+            if not up:
+                self.lux_dusk.below_since = None  # dark because of the blind, not dusk
+                return
+            start, end = self.lux_dusk_window(now)
+            if self.lux_dusk.update(LuxDuskDetector.parse(new), now, start, end):
+                self.log(f"Lux dusk: {new} lx on {entity}, below {self.lux_dusk.threshold} for {self.lux_dusk.hold}")
+                self.run_dusk("light sensor")
+        except Exception as e:  # must not break the timers
+            self.log(f"Lux dusk error: {e!r}")
 
     def blinds_on_pre_dusk_event(self, entity=None, attribute=None, old=None, new=None, kwargs=None):
         if not self.full_open_automation_enabled or not self.automation_enabled:

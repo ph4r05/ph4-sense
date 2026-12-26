@@ -1,0 +1,90 @@
+# Apollo R_PRO-1 in the Study. Plan: ph4-sense/apollo/PLAN.md
+# Requires these entities ENABLED in HA (ESPHome integration disables them by default):
+#   sensor.apollo_r_pro_1_xxxxxx_scd40_temperature
+#   sensor.apollo_r_pro_1_xxxxxx_scd40_humidity
+#   number.apollo_r_pro_1_xxxxxx_scd40_temperature_offset
+
+template:
+  # 5 s snapshots of the LD2450 tracks. The raw per-target entities push ~1 Hz each and are
+  # excluded from both the recorder and InfluxDB; these sampled sensors go to InfluxDB only
+  # (recorder excludes sensor.study_radar_*). Replaced by the ph4_radar daemon later.
+  - triggers:
+      - trigger: time_pattern
+        seconds: "/5"
+    sensor:
+      - name: "Study radar nearest distance"
+        unique_id: study_rpro1_nearest_distance
+        unit_of_measurement: mm
+        state_class: measurement
+        state: >
+          {% set ns = namespace(v=[]) %}
+          {% for i in range(1, 4) %}
+            {% set d = states('sensor.apollo_r_pro_1_xxxxxx_ld2450_target_' ~ i ~ '_distance') %}
+            {% if is_number(d) and d | float > 0 %}{% set ns.v = ns.v + [d | float] %}{% endif %}
+          {% endfor %}
+          {{ ns.v | min if ns.v else none }}
+      - name: "Study radar T1 x"
+        unique_id: study_rpro1_t1_x
+        unit_of_measurement: mm
+        state_class: measurement
+        state: >
+          {% set v = states('sensor.apollo_r_pro_1_xxxxxx_ld2450_target_1_x') %}
+          {{ v | float if is_number(v) and states('sensor.apollo_r_pro_1_xxxxxx_ld2450_target_1_distance') | float(0) > 0 else none }}
+      - name: "Study radar T1 y"
+        unique_id: study_rpro1_t1_y
+        unit_of_measurement: mm
+        state_class: measurement
+        state: >
+          {% set v = states('sensor.apollo_r_pro_1_xxxxxx_ld2450_target_1_y') %}
+          {{ v | float if is_number(v) and states('sensor.apollo_r_pro_1_xxxxxx_ld2450_target_1_distance') | float(0) > 0 else none }}
+      - name: "Study radar T2 x"
+        unique_id: study_rpro1_t2_x
+        unit_of_measurement: mm
+        state_class: measurement
+        state: >
+          {% set v = states('sensor.apollo_r_pro_1_xxxxxx_ld2450_target_2_x') %}
+          {{ v | float if is_number(v) and states('sensor.apollo_r_pro_1_xxxxxx_ld2450_target_2_distance') | float(0) > 0 else none }}
+      - name: "Study radar T2 y"
+        unique_id: study_rpro1_t2_y
+        unit_of_measurement: mm
+        state_class: measurement
+        state: >
+          {% set v = states('sensor.apollo_r_pro_1_xxxxxx_ld2450_target_2_y') %}
+          {{ v | float if is_number(v) and states('sensor.apollo_r_pro_1_xxxxxx_ld2450_target_2_distance') | float(0) > 0 else none }}
+      - name: "Study radar T3 x"
+        unique_id: study_rpro1_t3_x
+        unit_of_measurement: mm
+        state_class: measurement
+        state: >
+          {% set v = states('sensor.apollo_r_pro_1_xxxxxx_ld2450_target_3_x') %}
+          {{ v | float if is_number(v) and states('sensor.apollo_r_pro_1_xxxxxx_ld2450_target_3_distance') | float(0) > 0 else none }}
+      - name: "Study radar T3 y"
+        unique_id: study_rpro1_t3_y
+        unit_of_measurement: mm
+        state_class: measurement
+        state: >
+          {% set v = states('sensor.apollo_r_pro_1_xxxxxx_ld2450_target_3_y') %}
+          {{ v | float if is_number(v) and states('sensor.apollo_r_pro_1_xxxxxx_ld2450_target_3_distance') | float(0) > 0 else none }}
+
+  - sensor:
+      # SCD40 RH is measured at the sensor die (~40 C, heated by the ESP32). The firmware's
+      # "SCD40 Temperature Offset" only shifts the temperature, not RH. Re-express RH at room
+      # temperature via saturation vapour pressure (Magnus):
+      #   RH_room = RH_die * es(T_die) / es(T_room),  T_die = T_reported + offset
+      # 2026-12-13 check: raw 19.2 % -> 53.6 % vs ~50 % reference at 22.3 C.
+      - name: "Study humidity (corrected)"
+        unique_id: study_rpro1_humidity_corrected
+        unit_of_measurement: "%"
+        device_class: humidity
+        state_class: measurement
+        availability: >
+          {{ has_value('sensor.apollo_r_pro_1_xxxxxx_scd40_temperature')
+             and has_value('sensor.apollo_r_pro_1_xxxxxx_scd40_humidity')
+             and has_value('number.apollo_r_pro_1_xxxxxx_scd40_temperature_offset') }}
+        state: >
+          {% set t  = states('sensor.apollo_r_pro_1_xxxxxx_scd40_temperature') | float %}
+          {% set rh = states('sensor.apollo_r_pro_1_xxxxxx_scd40_humidity') | float %}
+          {% set td = t + states('number.apollo_r_pro_1_xxxxxx_scd40_temperature_offset') | float %}
+          {% set es_die  = e ** (17.625 * td / (td + 243.04)) %}
+          {% set es_room = e ** (17.625 * t  / (t  + 243.04)) %}
+          {{ [ (rh * es_die / es_room) | round(1), 100 ] | min }}

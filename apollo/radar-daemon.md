@@ -15,6 +15,7 @@ R_PRO-1 ──native API (aioesphomeapi, push)──► ph4_radar on rock5
 ```
 
 ## Input
+- Requires Python >= 3.11 and aioesphomeapi >= 40 (older clients time out in the handshake against ESPHome 2026.x).
 - **aioesphomeapi** subscription (ESPHome allows several API clients, so HA stays connected).
   Encryption key from `/etc/ph4radar.env` (`ESPHOME_API_KEY`), never in code.
 - Alternative with no deps: `/events` SSE as in `tools/dump_entities.py` (needs web_server, which we want locked down → second choice).
@@ -65,6 +66,7 @@ Continuous query → 1-min rollups with infinite retention.
 ## Milestones
 1. Collector + frame assembler + `--record` (validate rates, slot swaps).
 2. Zones + fused occupancy + `state` topic → HA.
-3. Digest windows + discovery + systemd install.
+3. Digest windows + discovery + systemd install. Logging like `ph4_bark`: throttle a dead sensor,
+   log errors with `repr` (a timeout has no text), warn when no state updates arrive, logrotate with `copytruncate`.
 4. Tracker, entries/exits, events → alarm automations.
 5. Influx raw + Grafana heatmap; firmware throttle overlay if 1 Hz is too coarse.

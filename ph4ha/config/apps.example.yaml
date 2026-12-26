@@ -30,7 +30,7 @@ blinds:
       ip_address: "192.168.0.12"
       ha_name: "shellyplus2pm-zzz"
       password: !secret shelly_blinds_study
-  weekdays_open_time: "input_datetime.weekday_blind_open_time"
+  weekdays_open_time: "input_datetime.blinds_weekday_open_time"
   guest_mode_input: "input_boolean.blinds_guest_mode"
   guest_weekdays_open_time_input: "input_datetime.blinds_weekday_guest_open_time"
   automation_enabled_input: "input_boolean.blinds_automation_enabled"
@@ -41,6 +41,19 @@ blinds:
   blinds_pre_dusk_offset_input: "input_datetime.blinds_pre_dusk_offset"
   night_venting_enabled_input: "input_boolean.blinds_night_venting_enabled"
   close_on_dawn_enabled_input: "input_boolean.blinds_close_on_dawn_enabled"
+  # Dusk (privacy close) from the study light sensor; the dusk timer stays as the fallback.
+  # Fires when lux stays below threshold for hold_min, after the pre-dusk full open (+10 min) and not before
+  # earliest. Counts only while the `blind` lets daylight in: at least min_position up, or down with the
+  # slats about flat (flat_tilt, HA tilt %; vented is ~60, privacy ~46). Closed slats: ignored.
+  # With a lamp on (~7 lx) it does not fire either. Remove this block to turn it off.
+  lux_dusk:
+    sensor: sensor.study_light_sensor_lux
+    blind: Study
+    min_position: 90
+    flat_tilt: [30, 70]
+    threshold: 2.0
+    hold_min: 5
+    earliest: "13:00"
 
   full_open_time_input: "input_text.weekday_blind_open_time"
   full_close_time_input: "input_text.weekday_blind_open_time"
