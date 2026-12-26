@@ -1,6 +1,12 @@
 # Local instance
 
-Install
+Update a board that is already configured (USB). Checks it is the `bed` board, backs up its files to
+`isense_esp32_bed/build/` (git-ignored), copies `ph4_sense/`, `main.py`, `boot.py`, and keeps the board's `config.json`:
+```shell
+isense_esp32_bed/deploy.sh                      # or: deploy.sh /dev/cu.usbserial-XXXX
+```
+
+First install
 ```shell
 # whole library, recursively (brings the mods/ subdirectory with per-sensor modules)
 mpremote cp -r ph4_sense/ :
