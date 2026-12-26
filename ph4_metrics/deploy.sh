@@ -18,7 +18,7 @@ cd "$(dirname "$0")"
 INSTANCE="$1"
 LOG=/var/log/ph4metrics.log
 TOPIC="$(sed -n 's/^MQTT_TOPIC=//p' "4instances/$INSTANCE/ph4metrics.env")"
-TOPIC="${TOPIC:-bark/$(hostname)}"
+TOPIC="${TOPIC:-metrics/$(hostname)}"
 
 BAK="/var/backups/ph4metrics-$(date +%Y%m%d-%H%M%S).tgz"
 mkdir -p /var/backups
