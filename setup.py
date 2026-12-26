@@ -12,7 +12,6 @@ install_requires = [
     "ph4-runner>=0.0.5",
     "requests",
     "jsonpath_ng",
-    "PyJWT==2.6.0",
     "adafruit-blinka",
     "adafruit-circuitpython-sgp30",
     "adafruit-circuitpython-ahtx0",
