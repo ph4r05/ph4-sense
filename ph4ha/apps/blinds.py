@@ -48,8 +48,7 @@ class Blinds(hass.Hass):
     MANUAL_OTHER_WINDOW = datetime.timedelta(hours=1)  # shorter, so that opened blinds still close at dusk
 
     # Wall switches: HA has event.<prefix>_input_0 (up) and _input_1 (down), the state is the time of the last press.
-    # The prefix is the ha_name of the blind, except for these.
-    INPUT_PREFIX = {BLIND_LIV_DOOR: "custom_name"}
+    # The prefix is input_prefix of the blind in apps.yaml, else its ha_name.
 
     # Commands to the Shelly covers
     REQ_TIMEOUT = (3, 5)  # connect, read [s]
@@ -707,7 +706,7 @@ class Blinds(hass.Hass):
     def find_wall_inputs(self) -> Dict[str, Tuple[str, bool]]:
         res = {}
         for blind, conf in self.blinds.items():
-            prefix = self.INPUT_PREFIX.get(blind) or conf["ha_name"].replace("-", "_")
+            prefix = conf.get("input_prefix") or conf["ha_name"].replace("-", "_")
             res[f"event.{prefix}_input_0"] = (blind, False)
             res[f"event.{prefix}_input_1"] = (blind, True)
         return res

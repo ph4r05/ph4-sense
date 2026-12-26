@@ -156,6 +156,7 @@ def house(blinds_mod, monkeypatch):
         name: {"name": name, "ip_address": "192.0.2.1", "tilt": True, "ha_name": f"shelly-{name.lower()}"}
         for name in app.ALL_BLINDS
     }
+    app.blinds["LivDoor"]["input_prefix"] = "custom_name"
     app.wall_inputs = app.find_wall_inputs()
     app.full_open_automation_enabled = True
     policy = pathlib.Path(blinds_mod.__file__).parents[1] / "config" / "blinds_policy.yaml"

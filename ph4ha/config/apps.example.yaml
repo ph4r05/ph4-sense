@@ -25,6 +25,7 @@ blinds:
     - name: "Bedroom"
       ip_address: "192.168.0.11"
       ha_name: "shellyplus2pm-yyy"
+      input_prefix: "bedroom_blind"  # optional: wall switch entities are event.bedroom_blind_input_0/1
       password: !secret shelly_blinds_bedroom
     - name: "Study"
       ip_address: "192.168.0.12"
