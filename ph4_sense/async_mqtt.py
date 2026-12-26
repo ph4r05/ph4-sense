@@ -16,13 +16,14 @@ def _string(value):
 
 
 class AsyncMqttClient:
-    def __init__(self, host, port, client_id, callback, keepalive=60, max_packet=2048):
+    def __init__(self, host, port, client_id, callback, keepalive=60, max_packet=2048, accept_retained=True):
         self.host = host
         self.port = port
         self.client_id = client_id
         self.callback = callback
         self.keepalive = keepalive
         self.max_packet = max_packet
+        self.accept_retained = accept_retained
         self.reader = self.writer = None
         self.connected = False
         self.error = None
@@ -110,7 +111,8 @@ class AsyncMqttClient:
                     packet_id = body[end : end + 2] if qos else None
                     payload = body[end + 2 :] if qos else body[end:]
                     try:
-                        self.callback(topic, payload)
+                        if self.accept_retained or not kind & 1:
+                            self.callback(topic, payload)
                     except Exception:
                         # Application callbacks must not kill the reader or leak payloads.
                         pass

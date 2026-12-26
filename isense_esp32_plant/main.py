@@ -5,6 +5,6 @@
 
 print("Booted")
 
-from sense import main  # noqa: E402
+from plant import main  # noqa: E402
 
 main()

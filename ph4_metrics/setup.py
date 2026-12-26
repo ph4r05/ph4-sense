@@ -53,7 +53,7 @@ setup(
     url="https://github.com/ph4r05/ph4-sense",
     author="Dusan Klinec",
     author_email="dusan.klinec@gmail.com",
-    license="MIT",
+    license="LicenseRef-ph4-sense-Ask-First-1.0",
     classifiers=[
         "Development Status :: 3 - Alpha",
         "Intended Audience :: Developers",

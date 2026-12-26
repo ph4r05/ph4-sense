@@ -1,21 +1,72 @@
-MIT License
+ph4-sense Ask First License, version 1.0 (2026-12-26)
 
-Copyright (c) 2023, Dusan Klinec
+Copyright (c) 2023-2026 Dusan Klinec. All rights reserved.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+In short: you may read this code. Want to use it? Ask, in a GitHub issue. This applies to people, companies and AI.
+The short version is a summary. The terms below apply.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+1. Definitions
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+   "Owner" is Dusan Klinec.
+   "Work" is everything in this repository, in any version that contains this license, except Third-Party Material.
+   "Third-Party Material" is what is listed in THIRD_PARTY.md or carries a notice of another copyright holder.
+   "You" is any person, company or other organisation, including anybody who acts for you or any system you operate.
+   "AI Use" is using the Work, or anything derived from it, to train, fine-tune, distil, align, test or evaluate a
+   machine learning model, or to collect, index or store it in a dataset, embedding or retrieval system for such a
+   model.
+   "Permission" is a written answer of the Owner as described in section 4.
+
+2. What you may do without asking
+
+   a) Read the Work on GitHub, and view and fork it there as far as the GitHub Terms of Service give you that right.
+   b) Link to it, and quote short parts with a link to the source.
+   c) Do what the law allows and a license cannot take away.
+
+   Nothing else is granted, also not by implication.
+
+3. What needs Permission
+
+   a) Running, copying, changing, publishing, distributing, selling, sublicensing or hosting the Work or any part of
+      it, for any purpose, commercial or not.
+   b) Including the Work or any part of it in another project, product or service.
+   c) AI Use, for any purpose, commercial or not.
+
+4. How to ask
+
+   Open an issue at https://github.com/ph4r05/ph4-sense/issues. Say who you are, which part you want and what for.
+   You have Permission only when the Owner agrees in writing in that issue, or in another signed document. No answer
+   means no. Permission covers only the person, the part and the purpose named in it, cannot be passed on, and may
+   have conditions. Unless it says otherwise, you must keep this license and the copyright notices.
+
+5. Reservation of rights for text and data mining
+
+   The Owner expressly reserves all rights to reproduce and extract the Work for text and data mining, including the
+   training of AI models, under Article 4(3) of Directive (EU) 2019/790 and corresponding national law. Access by
+   crawlers or other automated means is not Permission.
+
+6. Third-Party Material and earlier versions
+
+   Third-Party Material stays under its own license, this license does not restrict it. Versions of this repository
+   that were published under the MIT License stay available under the MIT License. This license does not take back
+   rights that were given with them.
+
+7. Contributions
+
+   If you submit a change to this repository, you confirm that you have the right to do so, and you give the Owner a
+   perpetual, worldwide, irrevocable, royalty-free right to use, change, publish and license it under any terms. You
+   keep your copyright. You may run and change the Work as far as needed to prepare and test that change.
+
+8. End of rights
+
+   Any right under this license or a Permission ends when you break its terms. You must then stop using the Work and
+   delete your copies.
+
+9. No warranty
+
+   THE WORK IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+   WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. TO THE EXTENT PERMITTED BY LAW,
+   THE OWNER IS NOT LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM THE WORK OR ITS USE.
+
+10. Severability
+
+   If a part of this license is not valid, the other parts still apply.

@@ -1,0 +1,42 @@
+name: May I use this?
+description: Ask for permission to use the code, for a person, a company or an AI model
+title: "Use request: "
+labels: ["use request"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public, do not post anything confidential. You have permission only after a written yes here. See the LICENSE.
+  - type: input
+    id: who
+    attributes:
+      label: Who are you?
+      description: Name or company, and a contact or website
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What kind of use?
+      options:
+        - Personal, at home
+        - Open source project
+        - Research or teaching
+        - Company or commercial
+        - AI training, evaluation or dataset
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: Which part, and what for?
+    validations:
+      required: true
+  - type: checkboxes
+    id: ok
+    attributes:
+      label: Before you send it
+      options:
+        - label: I will not use the code before I get a written yes
+          required: true

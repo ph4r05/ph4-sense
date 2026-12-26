@@ -229,8 +229,8 @@ Known problems:
 
 Out of scope here (known limits, possible follow-ups):
 
-- `isense_esp32_plant` still uses the older flat layout (`from sense import main`
-  from the `dev2` irrigation experiment) and was not migrated.
+- `isense_esp32_plant` (pumps) was ported from the `dev2` irrigation experiment on 2026-12-26. Tested with fake pins only,
+  not on a board yet. The rest of `dev2` was an earlier try at this refactoring and is not needed.
 - Sensor drivers stay synchronous, so a slow driver call (SPS30 start-up waits, a
   stalled UART read) pauses all tasks. Fully async drivers would fix this.
 - MicroPython DNS lookup is synchronous; use the broker's numeric IP on ESP32.

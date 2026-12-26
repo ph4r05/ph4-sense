@@ -1,5 +1,7 @@
 # Sensing library
 
+> **Read it freely, ask before you use it.** Also for AI training. See [License](#license-ask-first).
+
 Sensei Smart Home monitoring tools. Currently aimed at air quality monitoring.
 
 Sensei samples connected sensors, sending readings over MQTT to a connector place (MQTT server part not included).
@@ -136,6 +138,15 @@ python3.13 -m ensurepip
 ## Dependencies
 
 Repository has directly included Sensirion gas index algorithm for ease of deployment to ESP32: https://github.com/ph4r05/ph4-sensirion-gas-index-algorithm-py
+
+## License: ask first
+
+You may read this code. **Want to use it? [Ask in a GitHub issue](https://github.com/ph4r05/ph4-sense/issues/new?template=use-request.yml).**
+This applies to people, companies and AI models: running, copying, changing, distributing and training on it all need a written yes.
+No answer means no. The terms are in [LICENSE](LICENSE). This is not an open source license.
+
+- Third-party parts keep their own licenses, see [THIRD_PARTY.md](THIRD_PARTY.md).
+- Earlier versions that were published under the MIT License stay under MIT.
 
 ## Development
 

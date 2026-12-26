@@ -53,6 +53,7 @@ class Sensei:
         self.network_timeout = 10
         self.network_retry_ms = 5000
         self.mqtt_max_packet = 2048
+        self.mqtt_accept_retained = True
         self.set_sensor_id("bed")
         self.temp = self.humd = None
         self.modules = []
@@ -351,6 +352,7 @@ class Sensei:
                     self.mqtt_callback,
                     keepalive=self.mqtt_keepalive,
                     max_packet=self.mqtt_max_packet,
+                    accept_retained=self.mqtt_accept_retained,
                 )
                 await asyncio.wait_for(
                     client.connect(self.mqtt_topic_sub, self.mqtt_username, self.mqtt_password), self.network_timeout
