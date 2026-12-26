@@ -5,8 +5,8 @@ see MIGRATION.md's switch-mapping section).
 
 Reads the newest tuya_export_*.json (cloud export -- these are Zigbee
 sub-devices, no local_key/LAN component to poll, cloud data is all there
-is). No secrets in the output (sub-devices have no local_key), safe to
-commit in this repo.
+is). The output has no local_keys, but it lists your devices and rooms: it goes
+to the private export directory.
 
 Button count comes from devices.spec (product-defined), not live status --
 status only shows buttons that have actually been pressed at least once
@@ -14,9 +14,8 @@ since the last sync, which under-reports on a freshly-synced export.
 """
 import json
 import re
-from pathlib import Path
 
-EXPORT_DIR = Path(__file__).parent / "tuya_export"
+from export_dir import EXPORT_DIR, HA_DIR
 
 files = sorted(EXPORT_DIR.glob("tuya_export_*.json"))
 if not files:
@@ -49,7 +48,7 @@ lines.append(
     "**Before re-pairing any of these to HA's own Zigbee coordinator, "
     "open each switch's settings screen in the SmartLife/Tuya app and "
     "record what every button+gesture currently triggers.** The cloud "
-    "export's `scene_bindings` came back empty for all 10 of these -- that "
+    "export's `scene_bindings` came back empty for all of these -- that "
     "mapping is stored locally by the Zigbee gateway, not the cloud API, "
     "and is **not recoverable after the fact** once a switch is removed "
     "from Tuya.\n"
@@ -93,6 +92,6 @@ for did, dd in switches:
         lines.append(f"| {num} | `{last}` | | |")
     lines.append("")
 
-out_path = Path(__file__).parent / "tuya_export" / "ha" / "SCENE_SWITCHES.md"
+out_path = HA_DIR / "SCENE_SWITCHES.md"
 out_path.write_text("\n".join(lines), encoding="utf-8")
 print(f"Wrote {out_path} ({len(switches)} switches)")

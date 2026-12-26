@@ -1,16 +1,12 @@
 """Minimal Home Assistant API client for the Tuya->HA migration tooling.
 
-Credentials are never hardcoded: the long-lived access token is read at
-runtime from ~/.claude.env (key "HA"), never logged, printed, or embedded
-in any generated file. HA_URL defaults to this household's instance but
-can be overridden via the HA_URL env var.
-
-This dev machine has two active interfaces on the same 192.168.1.0/24
-subnet (en0 = 192.0.2.20, real; en13 = 192.0.2.20, appears dead/
-unconnected). Raw-socket clients (Python's socket/requests, Node) pick
-en13 by default and get EHOSTUNREACH; curl/nc land on en0 and work
-fine. Not a permission/sandbox issue -- just interface selection. Fixed
-here by explicitly binding outbound connections to the working address.
+Settings, from the environment:
+  HA_URL            for example http://homeassistant.local:8123
+  HA_TOKEN          long-lived access token; if not set, the line HA=... in ~/.claude.env is used
+  HA_LOCAL_BIND_IP  optional, source address of the connection. Needed when the machine has two
+                    interfaces in the same subnet and one is dead: Python may pick the wrong one
+                    (EHOSTUNREACH) although curl works.
+The token is never logged, printed or written to a generated file.
 """
 
 import asyncio
@@ -21,8 +17,8 @@ from pathlib import Path
 import requests
 import websockets
 
-HA_URL = os.environ.get("HA_URL", "http://192.0.2.10:8123")
-LOCAL_BIND_IP = os.environ.get("HA_LOCAL_BIND_IP", "192.0.2.20")
+HA_URL = os.environ.get("HA_URL", "http://homeassistant.local:8123").rstrip("/")
+LOCAL_BIND_IP = os.environ.get("HA_LOCAL_BIND_IP")
 
 
 class _SourceAddressAdapter(requests.adapters.HTTPAdapter):
@@ -37,6 +33,8 @@ class _SourceAddressAdapter(requests.adapters.HTTPAdapter):
 
 def _session():
     s = requests.Session()
+    if not LOCAL_BIND_IP:
+        return s
     adapter = _SourceAddressAdapter((LOCAL_BIND_IP, 0))
     s.mount("http://", adapter)
     s.mount("https://", adapter)
@@ -44,6 +42,8 @@ def _session():
 
 
 def _load_token():
+    if os.environ.get("HA_TOKEN"):
+        return os.environ["HA_TOKEN"]
     env_path = Path.home() / ".claude.env"
     for line in env_path.read_text().splitlines():
         if line.startswith("HA="):
@@ -65,7 +65,8 @@ async def _ws_fetch(commands):
     tok = _load_token()
     ws_url = HA_URL.replace("http://", "ws://").replace("https://", "wss://") + "/api/websocket"
     results = {}
-    async with websockets.connect(ws_url, max_size=None, local_addr=(LOCAL_BIND_IP, 0)) as ws:
+    bind = {"local_addr": (LOCAL_BIND_IP, 0)} if LOCAL_BIND_IP else {}
+    async with websockets.connect(ws_url, max_size=None, **bind) as ws:
         hello = json.loads(await ws.recv())
         assert hello["type"] == "auth_required", hello
         await ws.send(json.dumps({"type": "auth", "access_token": tok}))

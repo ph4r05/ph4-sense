@@ -66,7 +66,7 @@ registered against this project's venv (`python -m ipykernel install
 
 ### 2. The uid from `connect()` is a service-account uid, not an app-user uid
 
-`connect()` returns a `uid` like `<service-account-uid>`. This is the cloud project's service account. Passing it to `/v1.0/users/{uid}/homes` returns `permission deny` (code 1106) because that endpoint expects a real Tuya Smart/Life app user uid.
+`connect()` returns a `uid` like `bay1234567890123abcd`. This is the cloud project's service account. Passing it to `/v1.0/users/{uid}/homes` returns `permission deny` (code 1106) because that endpoint expects a real Tuya Smart/Life app user uid.
 
 **How to get the real app-user uid:**
 Tuya IoT console → your Cloud project → Devices → Link Devices → **Users** tab → copy the uid shown there.
@@ -93,28 +93,13 @@ Both are wrapped in helper functions `get_paged()` and `get_cursor_paged()`.
 
 ## Output format
 
-**`tuya_export/` is its own separate git repo** (private:
-`ph4r05/ph4-smart-priv`), not tracked by this `ph4-sense` repo —
-it holds `local_key`s, device_ids, MACs and GPS coordinates. It just
-happens to live at this path so the export/analysis scripts and
-notebooks don't need separate configuration. Don't be surprised to find
-a `.git` in there, and don't `rm -rf` it thinking it's disposable
-scratch output.
+**The export directory is private**: it holds `local_key`s, device_ids, MACs and GPS coordinates. `export_dir.py` finds it:
+`TUYA_EXPORT_DIR`, else `../private/tuya` (a checkout of a private repo), else `tuya_export/` (git-ignored).
 
-**Layout inside that private repo**: cloud export dumps
-(`tuya_export_*.json`, `localtuya_*.json/.yaml/.md`, `localtuya_templates/`)
-sit at its root, as produced by this notebook and `localtuya_config.ipynb`.
-A separate **`ha/` subfolder** holds everything describing the live HA
-setup instead — `switch_bindings.json`, `SCENE_SWITCHES.md`,
-`ha_state_snapshot.json`, and the generated `automations_buttons.yaml` /
-`scenes_backup.yaml` / `scripts_backup.yaml` backups (see
-`gen_button_automations.py`, `gen_scenes_backup.py`, `ha_map_state.py`,
-`scene_switches_worklist.py` in this directory, all public — they're
-reusable tooling, the generated output is what's private).
+Cloud dumps and LocalTuya files are at its root. `ha/` holds what describes the live HA setup, see
+"Files that describe your home" in [MIGRATION.md](MIGRATION.md).
 
-### Files produced
-
-Both saved under `tuya_export/` with a timestamp suffix:
+Both saved in the export directory with a timestamp suffix:
 - `tuya_export_YYYYMMDD_HHMMSS.json` — full nested JSON
 - `devices_YYYYMMDD_HHMMSS.csv` — flat device table for quick reference
 
@@ -129,9 +114,9 @@ Both saved under `tuya_export/` with a timestamp suffix:
     "<home_id>": {
       "home_id": "...",
       "name": "My Home",
-      "lon": 14.4,
-      "lat": 50.1,
-      "geo_name": "Prague, CZ",
+      "lon": 0.0,
+      "lat": 0.0,
+      "geo_name": "City, Country",
       "role": "owner",
       "admin_user_count": 1,
       "member_count": 2,
@@ -388,8 +373,7 @@ Both saved under `tuya_export/` with a timestamp suffix:
 ## What still needs work / next steps
 
 **Status as of 2026-09-28**: re-ran the notebook headlessly end-to-end
-against the live account (95→96 devices, see `MIGRATION.md`'s "Second
-pass" section) — core device/home/scene/automation enumeration all work
+against a live account with about 95 devices — core device/home/scene/automation enumeration all work
 as described below. The items below are still-open code-level gaps found
 by reading the notebook, not things that broke in practice.
 

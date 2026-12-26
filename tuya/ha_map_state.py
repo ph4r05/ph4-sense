@@ -11,11 +11,9 @@ physical device.
 """
 import json
 from collections import Counter
-from pathlib import Path
 
+from export_dir import HA_DIR
 from ha_client import get_registries, get_states
-
-HA_DIR = Path(__file__).parent / "tuya_export" / "ha"
 
 states = {s["entity_id"]: s for s in get_states()}
 reg = get_registries()
@@ -44,7 +42,7 @@ for integration, n in counts.most_common():
 print()
 print(f"Total registry entities: {len(entity_platform)}, total live states: {len(states)}")
 
-# Save for reuse by the next script (cross-referencing against tuya_export)
+# Save for reuse by the next script (cross-referencing against the Tuya export)
 out = {
     "entity_platform": entity_platform,
     "states": {k: {"state": v["state"], "attributes": v.get("attributes", {})} for k, v in states.items()},

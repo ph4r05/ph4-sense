@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
 """Read and print the live status of every device in the local LocalTuya
-export that has a resolved LAN IP (192.168.1.x). Skips devices still on a
-stale cloud/NAT host -- see tuya/MIGRATION.md for which ones those are and
-why.
+export that has a resolved LAN IP (LAN_SUBNET, see tuya_local.py). Skips devices still on a
+stale cloud/NAT host, see "Devices that are not found on the LAN" in MIGRATION.md.
 
-Credentials are loaded at runtime from tuya_export/ via tuya_local.py --
+Credentials are loaded at runtime from the private export via tuya_local.py --
 nothing sensitive is hardcoded here.
 
 Connection uses tuya_local.connect(), which tries both protocol versions
 3.3 and 3.4 (not just whatever's recorded for the device) with retries --
 see that module's docstring and MIGRATION.md for why a single fixed
-version is unreliable in this household.
+version is unreliable.
 """
 from tuya_local import connect, load_devices, local_devices
 

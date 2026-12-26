@@ -11,26 +11,23 @@ existing automations.yaml).
 """
 import json
 import re
-from pathlib import Path
 
 import yaml
+from export_dir import HA_DIR
 from ha_resolve import find_device_entities, resolve_control_entity, resolve_scene
 
 GESTURE_TO_EVENT_TYPE = {"single": "click", "double": "double_click", "hold": "press"}
 
-# Sub-channel entities that can't be told apart by device name alone --
-# confirmed by hand against the live HA registry (see MIGRATION.md).
-CHANNEL_OVERRIDES = {
-    ("Power strip", "1"): "switch.power_strip_1",
-    ("Power strip", "lamp"): "switch.power_strip_2",
-    ("Power strip", "3"): "switch.power_strip_3",
-    ("Power strip", "usb"): "switch.power_strip_usb",
-    # Unconfirmed guess (Dual plug only exposes generic socket_1/2,
-    # no custom names) -- ordered by first-mention in the dictation.
-    ("Dual plug", "left"): "switch.dual_plug_socket_1",
-    ("Dual plug", "right"): "switch.dual_plug_socket_2",
-}
 
+def load_channel_overrides():
+    """Sub-channels that can't be told apart by device name alone, set by hand in channel_overrides.json:
+    {"<device name>": {"<channel used in switch_bindings.json>": "<entity_id>"}}"""
+    path = HA_DIR / "channel_overrides.json"
+    data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    return {(device, channel): eid for device, channels in data.items() for channel, eid in channels.items()}
+
+
+CHANNEL_OVERRIDES = load_channel_overrides()
 UNRESOLVED_WARNINGS = []
 
 
@@ -115,7 +112,7 @@ def resolve_action_target(action, switch_name_for_context):
 
 
 def main():
-    ha_dir = Path(__file__).parent / "tuya_export" / "ha"
+    ha_dir = HA_DIR
     bindings = json.loads((ha_dir / "switch_bindings.json").read_text(encoding="utf-8"))["switches"]
     automations = []
 

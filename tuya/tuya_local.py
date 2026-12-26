@@ -2,13 +2,13 @@
 
 Deliberately holds no credentials itself -- everything (device_id,
 local_key, host, protocol_version) is loaded at runtime from the newest
-`tuya_export/localtuya_*.json` file, which is gitignored (see
-../.gitignore) because it contains local_keys, device_ids, MACs and GPS
+`localtuya_*.json` in the private export directory (see export_dir.py),
+which is never committed here because it contains local_keys, device_ids, MACs and GPS
 coordinates. Generate/refresh it with `export.ipynb` +
 `localtuya_config.ipynb` before using these scripts.
 
-Protocol version instability (see MIGRATION.md): some devices in this
-household need 3.3, some need 3.4, and the exported `protocol_version`
+Protocol version instability (see MIGRATION.md): some devices
+need 3.3, some need 3.4, and the exported `protocol_version`
 per device isn't fully reliable -- this is the same instability behind
 HA's Tuya cloud integration "sometimes doesn't listen" symptom. `connect()`
 below tries the device's stored version first, then falls back through
@@ -19,16 +19,19 @@ version as unreliable; always go through `connect()` rather than calling
 `tinytuya.Device(...)` directly with a hardcoded version.
 """
 
+import ipaddress
 import json
+import os
 import time
-from pathlib import Path
 
 import tinytuya
+from export_dir import EXPORT_DIR
 
-EXPORT_DIR = Path(__file__).parent / "tuya_export"
+# Your LAN. Exports list the public (NAT) address for devices that were not found locally.
+LAN_SUBNET = ipaddress.ip_network(os.environ.get("LAN_SUBNET", "192.168.1.0/24"))
 
 # Try the device's own recorded version first, then fall back through the
-# rest of these (order matters: most to least common in this household).
+# rest of these (order matters: most to least common).
 PROTOCOL_VERSIONS = ["3.3", "3.4", "3.1"]
 CONNECT_RETRIES_PER_VERSION = 2
 CONNECT_RETRY_DELAY_S = 3
@@ -54,10 +57,16 @@ def get_device(friendly_name):
 
 
 def local_devices(devices=None):
-    """Devices whose host is a resolved LAN IP (192.168.1.x), not a stale
-    cloud/NAT address."""
+    """Devices whose host is in LAN_SUBNET, not a stale cloud/NAT address."""
     devices = devices if devices is not None else load_devices()
-    return [d for d in devices if d["host"].startswith("192.168.1.")]
+    return [d for d in devices if _on_lan(d["host"])]
+
+
+def _on_lan(host):
+    try:
+        return ipaddress.ip_address(host) in LAN_SUBNET
+    except ValueError:
+        return False
 
 
 def entity_dp_id(dev, name_suffix):

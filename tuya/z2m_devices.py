@@ -4,12 +4,13 @@ retained zigbee2mqtt/bridge/devices MQTT message, rather than trying to
 scrape the Z2M web frontend (a single-page app that talks to MQTT
 directly from the browser, not a REST API)."""
 import json
+import os
 import time
 
 import paho.mqtt.client as mqtt
 
-BROKER = "192.0.2.10"
-PORT = 1883
+BROKER = os.environ.get("MQTT_BROKER", "localhost")
+PORT = int(os.environ.get("MQTT_PORT", "1883"))
 
 received = {}
 

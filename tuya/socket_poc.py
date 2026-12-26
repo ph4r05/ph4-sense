@@ -1,21 +1,24 @@
 #!/usr/bin/env python3
-"""PoC: flip Example socket on, read back state, wait 5s, flip off, read back
-state -- repeat 10x. Verifies LocalTuya control end-to-end (see
-tuya/MIGRATION.md for how its dp map / protocol version were resolved).
+"""PoC: flip one plug on, read back state, wait 5s, flip off, read back
+state -- repeat 10x. Usage: socket_poc.py "<device name>" Verifies LocalTuya control end-to-end (see
+tuya/MIGRATION.md for how dp maps and protocol versions are resolved).
 
-Credentials are loaded at runtime from the local tuya_export/ snapshot via
+Credentials are loaded at runtime from the private export via
 tuya_local.py -- nothing sensitive is hardcoded here.
 
 Uses tuya_local.connect(), which tries both protocol versions 3.3 and 3.4
 (not just whatever's recorded for the device), and reconnects/retries if a
 call fails mid-run -- see tuya_local.py's docstring and MIGRATION.md for
-why a single fixed-version connection is unreliable in this household.
+why a single fixed-version connection is unreliable.
 """
+import sys
 import time
 
 from tuya_local import connect, entity_dp_id, get_device
 
-DEVICE_NAME = "Example socket"
+if len(sys.argv) != 2:
+    raise SystemExit(__doc__)
+DEVICE_NAME = sys.argv[1]
 SWITCH_SUFFIX = "开关1"  # the primary switch entity, not child_lock/relay_status
 
 dev = get_device(DEVICE_NAME)

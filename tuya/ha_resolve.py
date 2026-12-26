@@ -4,9 +4,10 @@ cloud ones. Built on ha_state_snapshot.json (see ha_map_state.py)."""
 
 import json
 import re
-from pathlib import Path
 
-SNAPSHOT = Path(__file__).parent / "tuya_export" / "ha" / "ha_state_snapshot.json"
+from export_dir import HA_DIR
+
+SNAPSHOT = HA_DIR / "ha_state_snapshot.json"
 
 # integration -> priority (lower = preferred). Anything not listed is last.
 INTEGRATION_PRIORITY = {"localtuya": 0, "mqtt": 1, "zha": 1, "tuya": 2}

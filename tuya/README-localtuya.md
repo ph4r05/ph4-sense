@@ -13,8 +13,8 @@ devices. localtuya needs numeric dp_ids. The solution is local LAN polling with 
 ## File
 
 **`localtuya_config.ipynb`** — single notebook, run top-to-bottom.
-Input: `tuya_export/tuya_export_*.json` (newest file auto-selected).
-Output: `tuya_export/localtuya_YYYYMMDD_HHMMSS.{json,yaml,md}`.
+Input: `<export dir>/tuya_export_*.json` (newest file auto-selected).
+Output: `<export dir>/localtuya_YYYYMMDD_HHMMSS.{json,yaml,md}`.
 
 ---
 
@@ -124,7 +124,7 @@ passes — it wipes already-found IPs.
 #### Cell 6b — Config knobs
 
 ```python
-LAN_SUBNET       = "192.168.1.0/24"  # ← set to your network
+LAN_SUBNET       = os.environ.get("LAN_SUBNET", "192.168.1.0/24")  # ← set to your network
 UDP_SCAN_RETRIES = 20             # broadcast rounds; raise to 60+ for stubborn devices
 PING_TIMEOUT     = 1.0
 PING_WORKERS     = 200
@@ -254,7 +254,7 @@ clicking through the UI, but HA will not read it.
 localtuya v5 has a built-in template mechanism:
 
 1. **Generate template files** from the notebook (see "Save output" cell — it writes
-   one YAML per device into `tuya_export/localtuya_templates/`).
+   one YAML per device into `<export dir>/localtuya_templates/`).
 
 2. **Copy the template files** to your HA instance:
    ```
@@ -271,7 +271,7 @@ localtuya v5 has a built-in template mechanism:
 **Template YAML format** (one file per device):
 ```yaml
 friendly_name: "Living Room Socket"
-host: "192.0.2.20"
+host: "192.168.1.42"
 device_id: "abc123..."
 local_key: "xyz789..."
 protocol_version: "3.3"
@@ -302,7 +302,7 @@ entities:
 
 ### Option B — Manual UI entry
 
-Use the generated `.md` file (`tuya_export/localtuya_*.md`) as a reference:
+Use the generated `.md` file (`<export dir>/localtuya_*.md`) as a reference:
 
 1. Settings → Integrations → + Add Integration → **LocalTuya**
 2. Enter device details (host, device_id, local_key, protocol version)

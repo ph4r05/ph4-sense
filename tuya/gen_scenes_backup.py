@@ -36,16 +36,19 @@ Scenes with empty actions (IR-remote scenes) can't be backed up at all --
 listed separately, not silently skipped.
 """
 import json
+import os
 import re
-from pathlib import Path
 
 import yaml
+from export_dir import EXPORT_DIR, HA_DIR
 from ha_resolve import find_device_entities
 
-EXPORT = sorted(Path("tuya_export").glob("tuya_export_*.json"))[-1]
+EXPORT = sorted(EXPORT_DIR.glob("tuya_export_*.json"))[-1]
 data = json.loads(EXPORT.read_text(encoding="utf-8"))
 detail = data["devices"]["detail"]
-scenes = data["scenes"]["by_home"]["<home_id>"]
+_by_home = data["scenes"]["by_home"]
+HOME_ID = os.environ.get("TUYA_HOME_ID") or next(iter(_by_home))  # set it if the account has several homes
+scenes = _by_home[HOME_ID]
 
 UNRESOLVED = []
 NOT_BACKED_UP = []
@@ -182,7 +185,7 @@ for s in scenes:
         if dropped_armed_state:
             ARMED_STATE_DROPPED.append(name)
 
-ha_dir = Path(__file__).parent / "tuya_export" / "ha"
+ha_dir = HA_DIR
 (ha_dir / "scenes_backup.yaml").write_text(
     yaml.dump(hass_scenes, allow_unicode=True, sort_keys=False, default_flow_style=False),
     encoding="utf-8",
