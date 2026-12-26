@@ -7,8 +7,7 @@ algorithm has a small reproducible MicroPython compatibility patch described bel
 
 ## Status
 
-**Runs on both Pis since 2026-12-26** (`host2`, `host1`), on branch `tech3`, not merged into `tech`. The ESP32 checks are
-still open. See [Remaining work](#remaining-work).
+**Runs on Raspberry Pi and Rock since 2026-12-26.** The ESP32 checks are still open, see [Remaining work](#remaining-work).
 
 A final review pass against the pre-refactor code (`tech`) found the logic at
 parity, with deliberate improvements (zero TVOC accepted as a valid reading, SGP41
@@ -207,53 +206,26 @@ Before deploying (blocking):
    MQTT topics and payloads arrive unchanged in Home Assistant.
    `tools/deploy_sense.sh <ssh-host>` does this with a config check, backup and a before/after topic check.
    It updates the library and the logrotate rule only, not the config, launcher or unit from `isense_*/install.sh`.
-   - `host2` (office): done 2026-12-26, all 8 topics are back.
-   - `host1` (living room): deployed 2026-12-26, all topics seen on MQTT at 14:57, the SCD40 too (silent since 12-13).
 4. **Redeploy ESP32 boards with `mods/`.** Copy the whole `ph4_sense/` directory;
    a board with the old flat files will not start. Only `isense_esp32_bed` has
    written install steps; `isense_esp32_test` uses the same layout.
 
-To investigate:
+Known problems:
 
-- **`bed` drops out or gets stuck.** Seen on the old firmware, 2026-12-12 to 12-26: hundreds of gaps of about
-  3 minutes and several of 1-12 hours, while the Pi in the office had almost none. It did recover from the broker
-  restart on 12-25 within a minute, so WiFi or a hang is more likely than MQTT itself. Suspects in the old code:
-  `connect_wifi` waits forever for `isconnected()`, umqtt sockets have no timeout, and reconnects are limited to one
-  per 3 minutes. The new code retries both WiFi and MQTT with timeouts, but nothing restarts a hung board.
-  Observed 2026-12-26: silent 12:44-13:18 and 13:18-13:42, then gaps of 3-7 minutes, silent again since 14:07. The CCS811
-  TVOC came back at the same level (about 3500) after the gaps, a restart would reset it to near 0. So the board most
-  likely kept running and lost its connection; it neither hung nor rebooted. Not checked yet: signal and disconnect
-  reasons on the access point (`/interface wifi registration-table print detail`, `/log print where topics~"wireless|wifi|caps"`).
-  1. Flash the new version (`isense_esp32_bed/deploy.sh`), then compare the gaps over a few days.
-  2. Publish diagnostics: uptime, `machine.reset_cause()`, WiFi RSSI and status, free heap, reconnect counts.
-     They tell a reboot, a weak signal, a hang and a heap leak apart.
-  3. Test on the desk: turn the access point off and on, change its channel, block the board on the access point (access list).
-  4. If it still hangs: hardware watchdog (`machine.WDT`, longer than the slowest driver call) and
-     `machine.reset()` after about 10 minutes without a connection. Also check the power supply (ZH03B fan).
-- **SCD4x drops to idle: most likely its power supply.** Office stopped on 2026-12-15, living room on 12-13 (only
-  8 readings since the end of November).
-  - Evidence (office, 2026-12-26): it starts fine, measures for 16-25 s, then is idle again with its serial number
-    readable, after every restart. HDC1080 on the same bus fails with `[Errno 121]` about 7x per minute, always 2-4 s into
-    the SCD4x's 5 s measuring cycle and never while the SCD4x was idle. So each measurement (175-205 mA peak at 3.3 V)
-    seems to pull the shared supply down. A small sample: strong evidence, not proof.
-  - Confirm: disconnect the SCD4x (Pi off) and watch the log for 2-3 minutes. The HDC1080 errors should stop. If not,
-    suspect the HDC1080 or the I2C wiring.
-  - Fix, in this order: reseat or replace the 3.3 V and ground wires; run separate supply wires from the Pi to the SCD4x;
-    100-470 uF capacitor right at the sensor; separate 3.3 V regulator (300 mA or more) with a common ground. If nothing
-    helps, unplug the SPS30 for 10 minutes to rule out its fan, then replace the sensor.
-  - Fixed when: no HDC1080 errors, and the log says `SCD40 is stable again after ... restarts`.
+- **An ESP32 board drops out for minutes or hours.** Suspects in the old code: `connect_wifi` waits forever for `isconnected()`,
+  umqtt sockets have no timeout, one reconnect per 3 minutes. The new code retries WiFi and MQTT with timeouts, but nothing
+  restarts a hung board. To tell the causes apart: the CCS811 TVOC keeps its level after a gap (a restart would reset it to near 0),
+  so the board kept running and lost its connection. Ideas: publish uptime, `machine.reset_cause()`, RSSI, free heap and reconnect
+  counts; a hardware watchdog (`machine.WDT`); `machine.reset()` after about 10 minutes without a connection.
+- **SCD4x drops to idle: most likely its power supply.** It starts, measures for 16-25 s, then is idle again with a readable serial number.
+  Another sensor on the same bus fails with `[Errno 121]` only while the SCD4x measures (175-205 mA peak at 3.3 V).
+  - Confirm: disconnect the SCD4x, the errors of the other sensor should stop.
+  - Fix, in this order: reseat or replace the 3.3 V and ground wires; separate supply wires; 100-470 uF capacitor at the sensor;
+    separate 3.3 V regulator (300 mA or more) with a common ground; replace the sensor.
   - Until then the software only restarts it, and CO2 jumps by 100+ ppm right after a restart: do not automate on it.
-  - Living room (`host1`): publishes again since the deploy on 2026-12-26. Watch if it stays, then check it the same way.
 - **TVOC/eCO2 baseline is lost on every restart** (SGP30, CCS811), so readings start near 0/400 and need hours to
-  settle. Saving and restoring the baselines would avoid it. It is not a scaling error: the raw Eth/H2 signals did not change.
-- **Keep the `bed` log.** Run a small UDP receiver on `host1` (port 9998) as a service that writes to a file. Without it
-  a hang of the board leaves no trace.
-- **Old retained MQTT topics.** A wrong bark deploy left 25 `homeassistant/sensor/bark_host1_*/config` topics and
-  `bark/host1/status` on the broker. Delete them.
-
-Branch housekeeping:
-
-5. Push `tech3` and merge it into `tech` once the checks above pass.
+  settle. Saving and restoring the baselines would avoid it.
+- **ESP32 logs**: a small UDP receiver for `udpLogger` that writes to a file. Without it a hang of the board leaves no trace.
 
 Out of scope here (known limits, possible follow-ups):
 
