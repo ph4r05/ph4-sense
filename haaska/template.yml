@@ -16,7 +16,7 @@ Resources:
       MemorySize: 128
       Timeout: 3
       Handler: haaska.event_handler
-      Runtime: python3.12
+      Runtime: python3.14
       Architectures:
         - x86_64
       EphemeralStorage:

@@ -94,7 +94,7 @@ class Configuration(object):
     def get_url(self, url):
         if not url:
             raise ValueError('Property "url" is missing in config')
-        return url.rstrip("/api").rstrip("/")
+        return url.rstrip("/").removesuffix("/api").rstrip("/")
 
     def _normalize_cert(self, cert):
         """
