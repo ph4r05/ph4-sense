@@ -366,7 +366,7 @@ class Sensei:
                 if client.error:
                     self.print("MQTT reader stopped:", client.error)
             except Exception as exc:
-                self.print("Network unavailable:", exc)
+                self.print("Network unavailable:", repr(exc))
             finally:
                 self.async_mqtt = None
                 if reader_task is not None:

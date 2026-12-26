@@ -265,7 +265,33 @@ def test_scd4x_logs_its_state_and_recovery(drivers):
     sensor.measure()
     sensor.measure()
     recovered = [line for line in lines if "SCD40 is measuring" in line]
-    assert len(recovered) == 1 and "700 ppm" in recovered[0] and "45 restarts" in recovered[0]
+    assert not recovered, "restart 45 was not logged, so its recovery is not either"
+
+    sensor.started_ms = ticks_add(ticks_ms(), -sensor.STABLE_MS)
+    sensor.measure()
+    assert "SCD40 is stable again after 45 restarts" in lines
+    assert sensor.restarts == 0
+
+
+def test_flapping_scd4x_does_not_flood_the_log(drivers):
+    app = app_with(["scd4x"])
+    lines = []
+    app.print = lambda *args: lines.append(" ".join(map(str, args)))
+    driver = drivers.drivers["scd4x"]
+    driver.reinit = lambda: None
+    asyncio.run(app.aconnect_sensors())
+    sensor = app.modules[0]
+    for _ in range(40):  # measures for 16 s after every start, then falls back to idle
+        driver.data_ready = True
+        sensor.started_ms = ticks_add(ticks_ms(), -31_000)
+        sensor.measure()
+        driver.data_ready = False
+        sensor.last_data_ms = ticks_add(ticks_ms(), -sensor.STALE_MS)
+        sensor.measure()
+    restarts = [line for line in lines if "SCD40 no data" in line]
+    assert len(restarts) == 7
+    assert "measured for 16 s since its start, restart 40:" in restarts[-1]
+    assert len([line for line in lines if "is measuring" in line]) <= 7
 
 
 def test_measurement_exception_does_not_skip_other_sensors(drivers):

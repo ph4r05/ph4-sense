@@ -8,6 +8,7 @@ class Sensor(SensorModule):
     # measures, or falls back to idle later (e.g. after a supply glitch). It then answers "no data"
     # without any error, so silence is the only symptom. Restart after 3 missed readings.
     STALE_MS = 15000
+    STABLE_MS = 300000  # measuring this long since its start counts as recovered
 
     def __init__(self, app):
         super().__init__(app)
@@ -16,7 +17,8 @@ class Sensor(SensorModule):
         self.last_data_ms = ticks_ms()
         self.silent_since_ms = self.last_data_ms  # last good reading or connect; restarts do not move it
         self.waiting = True  # the next reading is worth a log line
-        self.restarts = 0  # since the last good reading
+        self.restarts = 0  # since it last measured for STABLE_MS
+        self.started_ms = self.last_data_ms
         self.last_error = None
 
     def connect(self):
@@ -28,7 +30,7 @@ class Sensor(SensorModule):
             # The driver has just stopped the sensor, so it must be idle and answer here.
             self.print("SCD40 before start:", self.describe_state())
             self.scd4x.start_periodic_measurement()
-            self.last_data_ms = self.silent_since_ms = ticks_ms()
+            self.last_data_ms = self.silent_since_ms = self.started_ms = ticks_ms()
         else:
             self.print("SCD4x not connected")
         self.log_memory()
@@ -54,14 +56,16 @@ class Sensor(SensorModule):
 
     def on_reading(self):
         now = ticks_ms()
-        if self.waiting:
+        if self.waiting and self.verbose():
             self.print(
                 "SCD40 is measuring: {} ppm, {} s after the start or last reading, {} restarts".format(
                     self.scd40_co2, ticks_diff(now, self.silent_since_ms) // 1000, self.restarts
                 )
             )
         self.waiting = False
-        self.restarts = 0
+        if self.restarts and ticks_diff(now, self.started_ms) >= self.STABLE_MS:
+            self.print("SCD40 is stable again after {} restarts".format(self.restarts))
+            self.restarts = 0
         self.last_error = None
         self.last_data_ms = self.silent_since_ms = now
 
@@ -85,14 +89,23 @@ class Sensor(SensorModule):
             serial = "no answer ({})".format(self.error_text(e))
         return "data-ready {}, serial {}".format(status, serial)
 
+    def verbose(self):
+        # The first five restarts, then every 20th (5-10 minutes), so that a bad sensor does not flood the log.
+        return self.restarts <= 5 or self.restarts % 20 == 0
+
     def restart(self):
         self.restarts += 1
-        self.waiting = True
-        # Every 15 s for the first five, then every 5 minutes, so that a dead sensor does not flood the log.
-        verbose = self.restarts <= 5 or self.restarts % 20 == 0
+        verbose = self.verbose()
         if verbose:
             silent_s = ticks_diff(ticks_ms(), self.silent_since_ms) // 1000
-            self.print("SCD40 no data for {} s, restart {}:".format(silent_s, self.restarts), self.describe_state())
+            ran_s = 0 if self.waiting else ticks_diff(self.last_data_ms, self.started_ms) // 1000
+            self.print(
+                "SCD40 no data for {} s, measured for {} s since its start, restart {}:".format(
+                    silent_s, ran_s, self.restarts
+                ),
+                self.describe_state(),
+            )
+        self.waiting = True
         # Do not keep publishing the last reading, nor use it to compensate other sensors.
         self.scd40_co2 = self.scd40_temp = self.scd40_hum = None
         self.last_data_ms = ticks_ms()  # next attempt after another STALE_MS
@@ -102,6 +115,7 @@ class Sensor(SensorModule):
             if verbose:
                 self.print("SCD40 after stop and reinit:", self.describe_state())
             self.scd4x.start_periodic_measurement()
+            self.started_ms = ticks_ms()
         except Exception as e:
             if verbose:
                 self.print("SCD40 restart failed:", self.error_text(e))

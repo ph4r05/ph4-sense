@@ -203,14 +203,17 @@ To investigate:
   1. Flash the new version (`isense_esp32_bed/deploy.sh`), then compare the gaps over a few days.
   2. Publish diagnostics: uptime, `machine.reset_cause()`, WiFi RSSI and status, free heap, reconnect counts.
      They tell a reboot, a weak signal, a hang and a heap leak apart.
-  3. Test on the desk: turn the access point off and on, change its channel, block the board in UniFi.
+  3. Test on the desk: turn the access point off and on, change its channel, block the board on the access point (access list).
   4. If it still hangs: hardware watchdog (`machine.WDT`, longer than the slowest driver call) and
      `machine.reset()` after about 10 minutes without a connection. Also check the power supply (ZH03B fan).
 - **SCD4x going silent.** The module now restarts it; find out why it happens. Office stopped on 2026-12-15, living
   room on 12-13. Suspect: supply dips when the SPS30 fan starts or cleans itself.
+  2026-12-26, office: it starts fine, measures for about 16 s, then is idle again with the serial number readable, and
+  repeats this after every restart. HDC1080 on the same bus had 7 I/O errors in the same 2 minutes. Points to power or
+  wiring, not to the start sequence. Readings right after a restart jump by 100+ ppm.
   `grep SCD40 /var/log/ph4sense.log` shows the sensor's state at start, before and after every restart:
   - `serial ... (idle)` before a restart: it never started or lost its state; look at power first.
-  - `serial no answer` with data-ready `0x8000` before a restart: it is probably measuring but delivers nothing.
+  - `serial no answer` with data-ready `0x8000`/`0x0000` before a restart: it is probably measuring but delivers nothing.
   - errors for both: it is off the bus; check wiring and power.
 - **TVOC/eCO2 baseline is lost on every restart** (SGP30, CCS811), so readings start near 0/400 and need hours to
   settle. Saving and restoring the baselines would avoid it.
