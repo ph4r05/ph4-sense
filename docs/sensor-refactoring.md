@@ -169,10 +169,10 @@ broker deployment test. The heap probe and reconnect soak remain hardware checks
 
 ## Sensor recovery
 
-- A sensor that fails to connect at startup gets one more attempt every `sensor_retry_ms` (60 s).
+- A sensor that fails to connect at startup gets 3 more attempts every `sensor_retry_ms` (10 s).
 - The SCD4x sometimes acknowledges the start command but never measures, or drops to idle later. It reports
-  "no data" without an error. After 60 s without a reading the module discards the cached values, so stale data is
-  not published, and re-initializes the sensor; it repeats this every 60 s until readings return.
+  "no data" without an error. A reading is due every 5 s, so after 15 s without one the module discards the cached
+  values (stale data is not published) and re-initializes the sensor, and repeats this every 15 s until readings return.
 
 ## Remaining work
 

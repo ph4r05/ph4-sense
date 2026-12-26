@@ -6,8 +6,8 @@ class Sensor(SensorModule):
     name = "scd4x"
     # A new reading comes every ~5 s. The sensor sometimes acknowledges the start command but never
     # measures, or falls back to idle later (e.g. after a supply glitch). It then answers "no data"
-    # without any error, so silence is the only symptom.
-    STALE_MS = 60000
+    # without any error, so silence is the only symptom. Restart after 3 missed readings.
+    STALE_MS = 15000
 
     def __init__(self, app):
         super().__init__(app)

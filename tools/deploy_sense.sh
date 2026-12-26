@@ -27,6 +27,8 @@ cfg = yaml.safe_load(open(config))
 suffix = "_" + cfg["sensorId"] if cfg.get("sensorId") else ""
 names = "sgp30 sgp30_raw sgp30_filt sgp41 ccs811_raw ccs811_filt scd40 sps30 zh03b".split()
 mine = {"sensors/" + n + suffix for n in names}
+alias = {"scd4x": "scd40", "scd41": "scd40", "ccs811": "ccs811_raw", "ccs": "ccs811_raw", "spg30": "sgp30", "spg41": "sgp41"}
+configured = {"sensors/" + alias.get(s.lower(), s.lower()) + suffix for s in cfg.get("sensors", [])} & mine
 want = set(open(path).read().split()) if mode == "check" else mine
 seen = set()
 
@@ -45,13 +47,15 @@ if m.get("username"):
 c.connect(m["host"], m.get("port", 1883))
 c.loop_start()
 end = time.time() + (300 if mode == "check" else 75)
-while time.time() < end and not want <= seen:
+while time.time() < end and not want | configured <= seen:
     time.sleep(1)
 if mode == "record":
     open(path, "w").write("\n".join(sorted(seen)))
     print("[+] publishing now:", " ".join(sorted(seen)) or "NOTHING")
     sys.exit(0 if seen else 1)
 print("[+] seen after the update:", " ".join(sorted(seen)) or "NOTHING")
+for topic in sorted(configured - seen - want):
+    print("WARNING: configured, but silent before and after the update:", topic)
 if want - seen:
     print("ERROR: missing:", " ".join(sorted(want - seen)))
     sys.exit(1)
@@ -98,7 +102,7 @@ echo "[+] restarted, waiting for all topics (2-3 minutes, at most 5)"
 RC=0
 "$PY" topics.py "$CONFIG" before.txt check || RC=1
 echo "--- errors logged since the restart:"
-tail -c "+$((OFFSET + 1))" "$LOG" | grep -iE 'err|fail|unavailable|not connected|stopped' | cut -c1-160 | sort | uniq -c | sort -rn | head -15 || true
+tail -c "+$((OFFSET + 1))" "$LOG" | grep -iE 'err|fail|unavailable|not connected|stopped|SCD40 no data' | cut -c1-160 | sort | uniq -c | sort -rn | head -15 || true
 [ "$RC" = 0 ] && echo "[+] OK" || echo "[!] FAILED"
 echo "Roll back: $ROLLBACK"
 exit "$RC"

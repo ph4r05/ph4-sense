@@ -203,7 +203,8 @@ def test_failed_sensor_is_connected_later(drivers):
     asyncio.run(app.aconnect_sensors())
     asyncio.run(app.ameasure_once())
     assert not app.modules[0].ready
-    module.scd4x_factory = factory
+    results = [None, None, factory(None)]  # connects on the third attempt of a round
+    module.scd4x_factory = lambda *a, **kw: results.pop(0)
     asyncio.run(app.ameasure_once())
     assert not app.modules[0].ready, "must wait sensor_retry_ms"
     app.last_sensor_retry_ms = ticks_add(ticks_ms(), -app.sensor_retry_ms)
