@@ -394,6 +394,7 @@ class Sensei:
         self.load_config()
         self.start_bus()
         self.build_modules()
+        self.print("Starting, id:", self.mqtt_sensor_id, "sensors:", " ".join(m.name for m in self.modules))
         self.log_memory()
 
     async def amain(self):

@@ -241,6 +241,33 @@ def test_silent_scd4x_is_restarted_and_stale_reading_dropped(drivers):
     assert sensor.scd40_co2 == 700 and app._publish_due(sensor)
 
 
+def test_scd4x_logs_its_state_and_recovery(drivers):
+    app = app_with(["scd4x"])
+    lines = []
+    app.print = lambda *args: lines.append(" ".join(map(str, args)))
+    driver = drivers.drivers["scd4x"]
+    driver.data_ready = False
+    driver._buffer = b"\x80\x00\x00"
+    driver.serial_number = (1, 2, 3, 4, 5, 255)
+    driver.reinit = lambda: None
+    asyncio.run(app.aconnect_sensors())
+    assert "SCD40 before start: data-ready 0x8000, serial 0102030405ff (idle)" in lines
+
+    sensor = app.modules[0]
+    for _ in range(45):
+        sensor.last_data_ms = ticks_add(ticks_ms(), -sensor.STALE_MS)
+        sensor.measure()
+    restarts = [line for line in lines if "SCD40 no data" in line]
+    assert len(restarts) == 7, "the first five, then every 20th"
+    assert "restart 40: data-ready 0x8000, serial 0102030405ff (idle)" in restarts[-1]
+
+    driver.data_ready = True
+    sensor.measure()
+    sensor.measure()
+    recovered = [line for line in lines if "SCD40 is measuring" in line]
+    assert len(recovered) == 1 and "700 ppm" in recovered[0] and "45 restarts" in recovered[0]
+
+
 def test_measurement_exception_does_not_skip_other_sensors(drivers):
     app = app_with(["aht21", "scd4x"])
     asyncio.run(app.aconnect_sensors())

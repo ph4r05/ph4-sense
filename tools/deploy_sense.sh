@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Update the ph4_sense library of the air monitoring service (ph4sense) on a Raspberry/Rock Pi over one ssh login.
-# Replaces the library only: config, launcher and unit from isense_*/install.sh stay as they are.
+# Replaces the library and the logrotate rule: config, launcher and unit from isense_*/install.sh stay as they are.
 # 1. loads the host's config with the new code, 2. records the topics published now, 3. backs up and installs,
 # 4. checks that every topic seen before is published again.
 # Usage: tools/deploy_sense.sh <ssh-host>
@@ -12,6 +12,7 @@ STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 mkdir "$STAGE/src"
 cp setup.py README.md "$STAGE/src/"
+cp isense_rock5/logrotate/ph4sense "$STAGE/logrotate"  # the same file in all isense_*
 find ph4_sense ph4_sense_py -name '*.py' -print | tar cf - -T - | tar xf - -C "$STAGE/src"
 
 cat > "$STAGE/topics.py" <<'PY'
@@ -95,6 +96,7 @@ echo "[+] backup of $SITE: $BAK"
 "$PY" -m pip install --quiet --no-deps --force-reinstall ./src
 (cd / && "$PY" -c 'import ph4_sense.async_mqtt, ph4_sense.mods') || { echo "ERROR: new code not active in $SITE. Roll back: $ROLLBACK"; exit 1; }
 
+install -o root -g root -m 0644 logrotate /etc/logrotate.d/ph4sense
 touch "$LOG"
 OFFSET=$(stat -c %s "$LOG")
 systemctl restart ph4sense
@@ -102,8 +104,10 @@ echo "[+] restarted, waiting for all topics (2-3 minutes, at most 5)"
 RC=0
 "$PY" topics.py "$CONFIG" before.txt check || RC=1
 echo "--- errors logged since the restart:"
-tail -c "+$((OFFSET + 1))" "$LOG" | grep -iE 'err|fail|unavailable|not connected|stopped|SCD40 no data' | cut -c1-160 | sort | uniq -c | sort -rn | head -15 || true
+tail -c "+$((OFFSET + 1))" "$LOG" | grep -iE 'err|fail|unavailable|not connected|stopped|SCD40 no data' | sed -E 's/^[0-9-]{10} [0-9:]{8} //' | cut -c1-160 | sort | uniq -c | sort -rn | head -15 || true
 [ "$RC" = 0 ] && echo "[+] OK" || echo "[!] FAILED"
+echo "--- SCD40:"
+tail -c "+$((OFFSET + 1))" "$LOG" | grep SCD40 | cut -c1-200 | tail -12 || true
 echo "Roll back: $ROLLBACK"
 exit "$RC"
 REMOTE

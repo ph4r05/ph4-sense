@@ -208,6 +208,10 @@ To investigate:
      `machine.reset()` after about 10 minutes without a connection. Also check the power supply (ZH03B fan).
 - **SCD4x going silent.** The module now restarts it; find out why it happens. Office stopped on 2026-12-15, living
   room on 12-13. Suspect: supply dips when the SPS30 fan starts or cleans itself.
+  `grep SCD40 /var/log/ph4sense.log` shows the sensor's state at start, before and after every restart:
+  - `serial ... (idle)` before a restart: it never started or lost its state; look at power first.
+  - `serial no answer` with data-ready `0x8000` before a restart: it is probably measuring but delivers nothing.
+  - errors for both: it is off the bus; check wiring and power.
 - **TVOC/eCO2 baseline is lost on every restart** (SGP30, CCS811), so readings start near 0/400 and need hours to
   settle. Saving and restoring the baselines would avoid it.
 

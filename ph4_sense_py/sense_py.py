@@ -1,6 +1,7 @@
 import argparse
 import logging
 import sys
+import time
 
 import coloredlogs
 from ph4monitlib.utils import load_config_file
@@ -46,6 +47,10 @@ class SenseiPy(Sensei):
         self.config_file = config_file
         self.extended_i2c = extended_i2c
         self.args = None
+
+    def print_cli(self, msg, *args):
+        # The service log is a plain file, nothing else adds the time.
+        print(time.strftime("%Y-%m-%d %H:%M:%S"), str(msg).lstrip("\n"), *args)
 
     def load_config_data(self):
         cfile = self.config_file or "config.json"

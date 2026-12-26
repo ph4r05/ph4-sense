@@ -14,6 +14,10 @@ class Sensor(SensorModule):
         self.scd4x = None
         self.scd40_co2 = self.scd40_temp = self.scd40_hum = None
         self.last_data_ms = ticks_ms()
+        self.silent_since_ms = self.last_data_ms  # last good reading or connect; restarts do not move it
+        self.waiting = True  # the next reading is worth a log line
+        self.restarts = 0  # since the last good reading
+        self.last_error = None
 
     def connect(self):
         self.print("\n - Connecting SCD40")
@@ -21,8 +25,10 @@ class Sensor(SensorModule):
 
         self.scd4x = scd4x_factory(self.app.i2c, sensor_helper=self.get_sensor_helper())
         if self.scd4x:
+            # The driver has just stopped the sensor, so it must be idle and answer here.
+            self.print("SCD40 before start:", self.describe_state())
             self.scd4x.start_periodic_measurement()
-            self.last_data_ms = ticks_ms()
+            self.last_data_ms = self.silent_since_ms = ticks_ms()
         else:
             self.print("SCD4x not connected")
         self.log_memory()
@@ -36,25 +42,69 @@ class Sensor(SensorModule):
                 self.scd40_temp = self.scd4x.temperature
                 self.scd40_hum = self.scd4x.relative_humidity
                 if self.scd40_co2:
-                    self.last_data_ms = ticks_ms()
+                    self.on_reading()
         except Exception as e:
-            self.print("Err SDC40: ", e)
-            self.logger.error("SDC40 err: {}".format(e))
-            self.logger.debug("SDC40 err: {}".format(e), exc_info=e)
+            err = self.error_text(e)
+            if err != self.last_error:  # once per outage, restart() keeps reporting the state
+                self.print("SCD40 error:", err)
+                self.logger.debug("SCD40 error: {}".format(err), exc_info=e)
+            self.last_error = err
         if ticks_diff(ticks_ms(), self.last_data_ms) >= self.STALE_MS:
             self.restart()
 
+    def on_reading(self):
+        now = ticks_ms()
+        if self.waiting:
+            self.print(
+                "SCD40 is measuring: {} ppm, {} s after the start or last reading, {} restarts".format(
+                    self.scd40_co2, ticks_diff(now, self.silent_since_ms) // 1000, self.restarts
+                )
+            )
+        self.waiting = False
+        self.restarts = 0
+        self.last_error = None
+        self.last_data_ms = self.silent_since_ms = now
+
+    @staticmethod
+    def error_text(e):
+        # The driver wraps the I2C error in a general message, the cause has the errno (CPython only).
+        return repr(getattr(e, "__cause__", None) or e)
+
+    def describe_state(self):
+        """Data-ready word and serial number. While measuring, the sensor rejects the serial number command,
+        so an answer means it is idle. No answer to either means it is off the bus."""
+        try:
+            self.scd4x.data_ready
+            buf = self.scd4x._buffer
+            status = "0x{:02x}{:02x}".format(buf[0], buf[1])
+        except Exception as e:
+            status = "error ({})".format(self.error_text(e))
+        try:
+            serial = "".join("{:02x}".format(x) for x in self.scd4x.serial_number) + " (idle)"
+        except Exception as e:
+            serial = "no answer ({})".format(self.error_text(e))
+        return "data-ready {}, serial {}".format(status, serial)
+
     def restart(self):
-        self.print("SCD40 no data for {} s, restarting it".format(self.STALE_MS // 1000))
+        self.restarts += 1
+        self.waiting = True
+        # Every 15 s for the first five, then every 5 minutes, so that a dead sensor does not flood the log.
+        verbose = self.restarts <= 5 or self.restarts % 20 == 0
+        if verbose:
+            silent_s = ticks_diff(ticks_ms(), self.silent_since_ms) // 1000
+            self.print("SCD40 no data for {} s, restart {}:".format(silent_s, self.restarts), self.describe_state())
         # Do not keep publishing the last reading, nor use it to compensate other sensors.
         self.scd40_co2 = self.scd40_temp = self.scd40_hum = None
         self.last_data_ms = ticks_ms()  # next attempt after another STALE_MS
         try:
             self.scd4x.reinit()
             sleep_ms(30)
+            if verbose:
+                self.print("SCD40 after stop and reinit:", self.describe_state())
             self.scd4x.start_periodic_measurement()
         except Exception as e:
-            self.print("SCD40 restart failed:", e)
+            if verbose:
+                self.print("SCD40 restart failed:", self.error_text(e))
 
     def payloads(self):
         if not self.scd4x:
