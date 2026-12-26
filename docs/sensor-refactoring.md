@@ -181,6 +181,7 @@ Before deploying (blocking):
    Reinstall the library on each (`pip3.13 install -U .`, then restart
    `ph4sense.service`): the runtime changed and paho is no longer used. Confirm
    MQTT topics and payloads arrive unchanged in Home Assistant.
+   `tools/deploy_sense.sh <ssh-host>` does this with a config check, backup and a before/after topic check.
 4. **Redeploy ESP32 boards with `mods/`.** Copy the whole `ph4_sense/` directory;
    a board with the old flat files will not start. Only `isense_esp32_bed` has
    written install steps; `isense_esp32_test` uses the same layout.
