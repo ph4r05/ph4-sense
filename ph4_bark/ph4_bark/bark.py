@@ -117,14 +117,19 @@ class Bark:
             print(f"MQTT reconnect failed: {e}")
             time.sleep(5)
 
-    def publish_msg(self, topic: str, message: str, retain: bool = False):
-        self.mqtt_client.publish(topic, message, retain=retain)
+    def publish_msg(self, topic: str, message: str, retain: bool = False) -> bool:
+        # paho reports a dead connection only through the return code, it does not raise.
+        info = self.mqtt_client.publish(topic, message, retain=retain)
+        if info.rc != mqtt.MQTT_ERR_SUCCESS:
+            print(f"Publish FAILED {topic}: {mqtt.error_string(info.rc)}")
+            return False
         print(f"Published {topic}:", message)
+        return True
 
-    def publish_payload(self, topic: str, payload: dict):
+    def publish_payload(self, topic: str, payload: dict) -> bool:
         self.maybe_send_discovery()
         self.last_payload = payload
-        self.publish_msg(topic, json.dumps(payload))
+        return self.publish_msg(topic, json.dumps(payload))
 
     def send_auto_discovery(self, topic: str):
         # Published fields descriptors
@@ -177,7 +182,7 @@ class Bark:
                 return value
 
         metrics_serializable = convert_metrics(metrics)
-        self.publish_payload(
+        return self.publish_payload(
             self.mqtt_topic_recv,
             metrics_serializable,
         )
@@ -343,8 +348,8 @@ class Bark:
                 while not publish_queue.empty():
                     try:
                         metrics = publish_queue.get(block=False)
-                        self.publish(metrics)
-                        print(f"Publish message sent, queue size: {publish_queue.qsize()}")
+                        if self.publish(metrics):
+                            print(f"Publish message sent, queue size: {publish_queue.qsize()}")
                     except queue.Empty:
                         continue
                     except Exception as e:

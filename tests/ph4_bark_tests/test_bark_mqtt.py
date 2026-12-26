@@ -49,9 +49,12 @@ class FakeClient:
     def __init__(self):
         self.published = []  # (topic, payload, retain)
         self.subscribed = []
+        self.rc = 0  # result code returned by publish()
 
     def publish(self, topic, payload, retain=False):
-        self.published.append((topic, payload, retain))
+        if self.rc == 0:
+            self.published.append((topic, payload, retain))
+        return types.SimpleNamespace(rc=self.rc)
 
     def subscribe(self, topic):
         self.subscribed.append(topic)
@@ -131,3 +134,47 @@ def test_regular_publish_does_not_repeat_discovery(env):
     n_disc = len(c.topics("homeassistant/sensor/"))
     b.publish_payload("bark/test", {"rms": 2})
     assert len(c.topics("homeassistant/sensor/")) == n_disc
+
+
+def test_failed_publish_is_reported_and_state_resent_after_reconnect(env, capsys):
+    b, c, _ = env
+    b.on_connect(c, None, {}, 0)
+    b.maybe_send_discovery()
+    c.published.clear()
+    capsys.readouterr()
+
+    c.rc = 4  # MQTT_ERR_NO_CONN
+    assert b.publish_payload("bark/test", {"rms": 7}) is False
+    out = capsys.readouterr().out
+    assert "Publish FAILED bark/test" in out
+    assert "Published bark/test" not in out
+
+    c.rc = 0
+    b.on_connect(c, None, {}, 0)
+    b.maybe_send_discovery()
+    assert ("bark/test", json.dumps({"rms": 7}), False) in c.published
+
+
+def test_main_loop_reconnects_when_loop_reports_lost_connection(env, monkeypatch):
+    b, c, _ = env
+
+    class Stop(BaseException):
+        pass
+
+    calls = []
+    results = iter([0, 7, 0])  # ok, MQTT_ERR_CONN_LOST, ok
+
+    def loop(timeout):
+        try:
+            return next(results)
+        except StopIteration:
+            raise Stop from None
+
+    c.loop = loop
+    c.reconnect = lambda: calls.append("reconnect")
+    b.create_mqtt_client = lambda: c
+    b.audio_capture_thread = b.publisher_thread = lambda *a: None
+    monkeypatch.setattr(bark_mod.time, "sleep", lambda s: None)
+    with pytest.raises(Stop):
+        b.main_loop()
+    assert calls == ["reconnect"]
