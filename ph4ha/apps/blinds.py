@@ -3,7 +3,7 @@ import json
 import os
 from datetime import time
 from enum import Enum, auto
-from typing import Any, Dict, Mapping, Optional
+from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 import appdaemon.plugins.hass.hassapi as hass
 import requests
@@ -41,6 +41,20 @@ class Blinds(hass.Hass):
     OPEN_HALF = 0.9
     OPEN_PRIVACY = 0.7
     DEFAULT_RECENT_WINDOW = datetime.timedelta(hours=4)
+
+    # The evening timers (pre-dusk, dusk) leave a blind alone for this long after somebody moved it (scene or wall switch)
+    MANUAL_CLOSED_WINDOW = datetime.timedelta(hours=4)
+    MANUAL_OTHER_WINDOW = datetime.timedelta(hours=1)  # shorter, so that opened blinds still close at dusk
+
+    # Wall switches: HA has event.<prefix>_input_0 (up) and _input_1 (down), the state is the time of the last press.
+    # The prefix is the ha_name of the blind, except for these.
+    INPUT_PREFIX = {BLIND_LIV_DOOR: "custom_name"}
+
+    # Commands to the Shelly covers
+    REQ_TIMEOUT = (3, 5)  # connect, read [s]
+    RETRY_DELAYS = (2, 5, 15)  # [s] waits before the 2nd, 3rd and 4th attempt
+    VERIFY_DELAY = 4  # [s] after a move command; a lost command shows as a stopped cover off its target
+    POS_TOLERANCE = 5  # [%] covers end a few % off after the slats are tilted
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -84,6 +98,9 @@ class Blinds(hass.Hass):
         self.dawn_adjusted_time = None
         self.last_morning_event: Optional[datetime.time] = None
         self.last_morning_context_event: Optional[datetime.time] = None
+        # Last scene requested through HA or wall switch press per blind: (time, closed). Timers do not write here.
+        self.manual_moves: Dict[str, Tuple[datetime.datetime, bool]] = {}
+        self.wall_inputs: Dict[str, Tuple[str, bool]] = {}  # event entity -> (blind, closing)
 
         self.field_weekdays_open_time = None
         self.field_weekends_open_time = None
@@ -107,6 +124,10 @@ class Blinds(hass.Hass):
         self.field_living_position = None
         self.field_living_tilt = None
         self.field_tilt = None
+
+        # Latest command per blind. A newer command replaces it, so pending retries of the old one stop.
+        self.commands: Dict[str, Dict[str, Any]] = {}
+        self.command_seq = 0
 
         self.holiday_checker = CzechHolidayChecker()
 
@@ -157,6 +178,11 @@ class Blinds(hass.Hass):
         self.update_living_position()
         self.update_living_tilt()
         self.update_tilt()
+        self.wall_inputs = self.find_wall_inputs()
+        try:
+            self.restore_manual_moves()
+        except Exception as e:  # nice to have, must not stop the app
+            self.log(f"Cannot restore manual moves: {e!r}")
         self.update_sun_times()
 
         # Listen for changes to the input_datetime entity
@@ -185,6 +211,10 @@ class Blinds(hass.Hass):
 
         # Listen to scene changes
         self.listen_event(self.scene_activated, "call_service", domain="scene", service="turn_on")
+
+        # Listen to wall switches
+        for entity_id in self.wall_inputs:
+            self.listen_state(self.on_wall_switch, entity_id)
 
         # Daily update new dusk time
         self.run_daily(self.update_sun_times, time(hour=1, minute=30))
@@ -598,6 +628,7 @@ class Blinds(hass.Hass):
         scenes = scene_id if isinstance(scene_id, list) else [scene_id]
         for scene in scenes:
             self.handle_scene(scene)
+            self.note_manual_scene(scene, datetime.datetime.now())
 
     def handle_scene(self, scene_id):
         """Resolve a scene.* entity ID into actions, via policy then templates."""
@@ -612,33 +643,117 @@ class Blinds(hass.Hass):
         # 2. Per-blind template fallback (open_<bld>, close_<bld>, vent_<bld>,
         #    tilt_open_<bld>, tilt_close_<bld>). Kept in code because expanding
         #    these into 25+ YAML entries adds verbosity for no real benefit.
-        has_window = "_window" in scene_id
-        if scene_id.startswith("scene.blinds_vent_"):
-            self.handle_scene_template(scene_id, has_window, 0, self.OPEN_HALF)
-        elif scene_id.startswith("scene.blinds_close_"):
-            self.handle_scene_template(scene_id, has_window, 0, 0)
-        elif scene_id.startswith("scene.blinds_open_"):
-            self.handle_scene_template(scene_id, has_window, 100, 0)
-        elif scene_id.startswith("scene.blinds_tilt_open_"):
-            self.handle_scene_template(scene_id, has_window, None, self.OPEN_HALF)
-        elif scene_id.startswith("scene.blinds_tilt_close_"):
-            self.handle_scene_template(scene_id, has_window, None, 0)
-        else:
+        moves = self.template_moves(scene_id)
+        if moves is None:
             self.log(f"Scene {scene_id} not found")
+            return
+        for bld, pos, tilt in moves:
+            self.blind_move(bld, pos, tilt)
 
-    def handle_scene_template(self, scene_id, has_window: bool, pos: Optional[float], tilt: Optional[float]):
+    def template_moves(self, scene_id: str) -> Optional[List[Tuple[str, Optional[float], float]]]:
+        """(blind, pos, tilt) for a per-blind template scene, None if the scene is not one."""
+        templates = {
+            "scene.blinds_vent_": (0, self.OPEN_HALF),
+            "scene.blinds_close_": (0, 0),
+            "scene.blinds_open_": (100, 0),
+            "scene.blinds_tilt_open_": (None, self.OPEN_HALF),
+            "scene.blinds_tilt_close_": (None, 0),
+        }
+        has_window = "_window" in scene_id
         blind_set = self.ALL_WINDOW_BLINDS if has_window else self.ALL_BLINDS
-        for bld in blind_set:
-            bld_low = bld.lower()
-            if has_window or scene_id.endswith(f"_{bld_low}"):
-                self.blind_move(bld, pos, tilt)
+        for prefix, (pos, tilt) in templates.items():
+            if scene_id.startswith(prefix):
+                return [(b, pos, tilt) for b in blind_set if has_window or scene_id.endswith(f"_{b.lower()}")]
+        return None
+
+    # ------------------------------------------------------------------
+    # Manual override of the evening timers
+    # ------------------------------------------------------------------
+
+    def note_manual_scene(self, scene_id: Optional[str], when: datetime.datetime) -> None:
+        """Remember which blinds a scene requested through HA has moved."""
+        if scene_id is None:
+            return
+        name = scene_id[len("scene.") :] if scene_id.startswith("scene.") else scene_id
+        if self.policy is not None and self.policy.has_scene(name):
+            hooks = self.policy.hooks(name)
+            if "mark_morning" in hooks or "mark_morning_context" in hooks:
+                self.manual_moves.clear()  # a new day starts, the evening timers run as usual
+                return
+            try:
+                actions = self.policy.evaluate(name, self._build_context())
+            except PolicyError:
+                return  # already logged by apply_scene
+            moves = [(b, a.pos) for b, a in actions.items() if not a.skip and not a.is_noop()]
+        else:
+            moves = [(b, pos) for b, pos, _ in self.template_moves(scene_id) or []]
+        for blind, pos in moves:
+            self.manual_moves[blind] = (when, pos is not None and float(pos) == 0)
+
+    def find_wall_inputs(self) -> Dict[str, Tuple[str, bool]]:
+        res = {}
+        for blind, conf in self.blinds.items():
+            prefix = self.INPUT_PREFIX.get(blind) or conf["ha_name"].replace("-", "_")
+            res[f"event.{prefix}_input_0"] = (blind, False)
+            res[f"event.{prefix}_input_1"] = (blind, True)
+        return res
+
+    def on_wall_switch(self, entity=None, attribute=None, old=None, new=None, kwargs=None):
+        if old in (None, "unknown", "unavailable"):
+            return  # HA or the Shelly came back, this is an old press
+        when = self.parse_activation(new)
+        if when is not None:
+            blind, closing = self.wall_inputs[entity]
+            self.log(f"Wall switch: {blind}, {closing=}")
+            self.manual_moves[blind] = (when, closing)
+
+    @staticmethod
+    def parse_activation(state: Optional[str]) -> Optional[datetime.datetime]:
+        """Time from the state of a scene or event entity (last activation) as local time, None if there is none."""
+        try:
+            when = datetime.datetime.fromisoformat(state.replace("Z", "+00:00"))
+        except (TypeError, ValueError, AttributeError):
+            return None
+        return when.astimezone().replace(tzinfo=None)
+
+    def restore_manual_moves(self) -> None:
+        """After a restart, replay the recent scenes and wall switch presses from the entity states in HA."""
+        entities = {**(self.get_state("scene") or {}), **(self.get_state("event") or {})}
+        recent = []
+        for entity_id, state in entities.items():
+            if entity_id.startswith("scene.blinds_") or entity_id in self.wall_inputs:
+                when = self.parse_activation((state or {}).get("state"))
+                if self.happened_recently(when):
+                    recent.append((when, entity_id))
+        for when, entity_id in sorted(recent):
+            if entity_id in self.wall_inputs:
+                blind, closing = self.wall_inputs[entity_id]
+                self.manual_moves[blind] = (when, closing)
+                continue
+            self.note_manual_scene(entity_id, when)
+            self._run_hooks(entity_id[len("scene.") :], when)
+        self.log(f"Restored: {self.manual_moves=}, {self.last_morning_event=}")
+
+    def manually_opened(self, blind: str) -> bool:
+        """Opened a short time ago. Vented blinds (down, slats open) do not count."""
+        return self.manually_moved(blind) and not self.manual_moves[blind][1]
+
+    def manually_moved(self, blind: str) -> bool:
+        if blind not in self.manual_moves:
+            return False
+        when, closed = self.manual_moves[blind]
+        return self.happened_recently(when, self.MANUAL_CLOSED_WINDOW if closed else self.MANUAL_OTHER_WINDOW)
 
     # ------------------------------------------------------------------
     # Policy-driven scene application
     # ------------------------------------------------------------------
 
-    def apply_scene(self, name: str, extra_context: Optional[Mapping[str, Any]] = None) -> Dict[str, Action]:
+    def apply_scene(
+        self, name: str, extra_context: Optional[Mapping[str, Any]] = None, keep: Optional[Callable[[str], bool]] = None
+    ) -> Dict[str, Action]:
         """Evaluate a policy-defined scene and apply each per-blind action.
+
+        Blinds for which keep(blind) is true are left alone.
 
         Returns the resolved {blind: Action} mapping (useful for tests/inspection).
         """
@@ -651,6 +766,12 @@ class Blinds(hass.Hass):
         except PolicyError as e:
             self.log(f"apply_scene({name!r}) failed: {e!r}")
             return {}
+
+        if keep is not None:
+            kept = [blind for blind in actions if keep(blind)]
+            if kept:
+                self.log(f"apply_scene({name!r}): moved manually, leaving alone: {kept}")
+            actions = {blind: action for blind, action in actions.items() if blind not in kept}
 
         if not actions:
             self.log(f"apply_scene({name!r}): no-op (gated by 'requires:' or all blinds skipped)")
@@ -702,11 +823,11 @@ class Blinds(hass.Hass):
             else:
                 self.blinds_pos_tilt_v1(blind, pos=action.pos, tilt=self.OPEN_HALF)
 
-    def _run_hooks(self, scene_name: str) -> None:
-        if self.policy is None:
+    def _run_hooks(self, scene_name: str, when: Optional[datetime.datetime] = None) -> None:
+        if self.policy is None or not self.policy.has_scene(scene_name):
             return
         for hook in self.policy.hooks(scene_name):
-            now = datetime.datetime.now()
+            now = when or datetime.datetime.now()
             if hook == "mark_morning":
                 self.last_morning_event = now
             elif hook == "mark_morning_context":
@@ -754,19 +875,23 @@ class Blinds(hass.Hass):
         if not self.dusk_automation_enabled or not self.automation_enabled:
             self.log(f"Dusk automation disabled, {self.dusk_automation_enabled=}, {self.automation_enabled=}")
             return
-        return self.apply_scene("blinds_dusk")
+        return self.apply_scene("blinds_dusk", keep=self.manually_moved)
 
     def blinds_on_pre_dusk_event(self, entity=None, attribute=None, old=None, new=None, kwargs=None):
         if not self.full_open_automation_enabled or not self.automation_enabled:
             self.log(f"Pre Dusk automation disabled, {self.full_open_automation_enabled=}, {self.automation_enabled=}")
             return
-        return self.apply_scene("blinds_pre_dusk")
+        return self.apply_scene("blinds_pre_dusk", keep=self.manually_moved)
 
     def blinds_on_pre_dawn_event(self, entity=None, attribute=None, old=None, new=None, kwargs=None):
         if not self.close_on_dawn_enabled or not self.automation_enabled:
             self.log(f"Pre Dawn automation disabled, {self.close_on_dawn_enabled=}, {self.automation_enabled=}")
             return
-        return self.apply_scene("blinds_pre_dawn")
+        # Somebody is already up, do not undo the manual opening.
+        if self.happened_recently(self.last_morning_event) or self.happened_recently(self.last_morning_context_event):
+            self.log("Morning already happened, skipping pre-dawn close")
+            return
+        return self.apply_scene("blinds_pre_dawn", keep=self.manually_opened)
 
     def blind_move(self, blind, pos: Optional[float], tilt: float):
         if pos is None:
@@ -816,18 +941,74 @@ class Blinds(hass.Hass):
         return self.blinds_req(blind, data)
 
     def blinds_req(self, blind, data):
-        blind_host = None
+        """Send a command to a blind. Failed attempts are retried in the background, see _send_command."""
+        self.command_seq += 1
+        command = {"seq": self.command_seq, "data": data, "attempt": 0}
+        self.commands[blind] = command
+        return self._send_command(blind, command)
+
+    def _send_command(self, blind, command):
         try:
-            blind_rec = self.blinds[blind]
-            blind_host = blind_rec["ip_address"]
-            response = requests.post(
-                f"http://{blind_host}/rpc", data=json.dumps(data), headers={"Content-Type": "application/json"}
-            )
-            self.log(f"Req: {blind_host}, data: {json.dumps(data)}, response: {response}")
-            return response
+            result = self._rpc(blind, command["data"])
         except Exception as e:
-            self.log(f"Exception in setting blind: {blind} @ {blind_host}, data: {data}, exc: {e!r}")
+            self.log(f"Exception in setting blind: {blind}, data: {command['data']}, exc: {e!r}")
+            self._schedule_retry(blind, command)
             return None
+
+        self.log(f"Req: {blind}, data: {json.dumps(command['data'])}, attempt: {command['attempt'] + 1}, ok")
+        if command["data"].get("params", {}).get("pos") is not None:
+            self.run_in(self._verify_command, self.VERIFY_DELAY, blind=blind, seq=command["seq"])
+        return result
+
+    def _rpc(self, blind, data):
+        """Shelly RPC call. Raises on a network error, on an HTTP error and on an RPC error (sent with HTTP 200)."""
+        blind_host = self.blinds[blind]["ip_address"]
+        response = requests.post(f"http://{blind_host}/rpc", json=data, timeout=self.REQ_TIMEOUT)
+        response.raise_for_status()
+        body = response.json()
+        if body.get("error"):
+            raise RuntimeError(f"RPC error from {blind_host}: {body['error']}")
+        return body.get("result")
+
+    def _schedule_retry(self, blind, command):
+        if command["attempt"] >= len(self.RETRY_DELAYS):
+            self.log(f"Giving up on blind {blind} after {command['attempt'] + 1} attempts", level="ERROR")
+            return
+        delay = self.RETRY_DELAYS[command["attempt"]]
+        command["attempt"] += 1
+        self.run_in(self._retry_command, delay, blind=blind, seq=command["seq"])
+
+    def _retry_command(self, **kwargs):
+        command = self._current_command(**kwargs)
+        if command is not None:
+            self._send_command(kwargs["blind"], command)
+
+    def _current_command(self, blind, seq, **kwargs):
+        """The command with this number, None if a newer one replaced it."""
+        command = self.commands.get(blind)
+        return command if command is not None and command["seq"] == seq else None
+
+    def _verify_command(self, **kwargs):
+        """Resend a move that the blind dropped, which happens when it was still moving because of another command.
+
+        Runs once, shortly after sending. A blind that is moving is fine and is not checked again, so stopping it
+        by the wall switch later is respected.
+        """
+        blind, command = kwargs["blind"], self._current_command(**kwargs)
+        if command is None:
+            return
+        try:
+            status = self._rpc(blind, {"id": 1, "method": "Cover.GetStatus", "params": {"id": 0}})
+            pos = status.get("current_pos")
+            moving = status.get("state") in ("opening", "closing")
+        except Exception as e:
+            self.log(f"Cannot verify blind {blind}: {e!r}")
+            return
+        target = command["data"]["params"]["pos"]
+        if moving or pos is None or abs(pos - target) <= self.POS_TOLERANCE:
+            return
+        self.log(f"Blind {blind} stopped at {pos}, target {target}, sending again")
+        self._schedule_retry(blind, command)
 
     def to_bool(self, inp):
         return inp == "on"
