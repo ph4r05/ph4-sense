@@ -282,9 +282,21 @@ def test_silent_or_stalled_audio_is_reported(env, clock, capsys):
     out = lines(capsys)
     assert "Audio capture works again" in out[0] and "computed again" in out[1]
 
-    capture.alive = False
-    b.check_audio(capture, processing)
-    assert "capture thread is dead" in lines(capsys)[0]
+
+@pytest.mark.parametrize("dead", ["capture", "processing"])
+def test_dead_thread_ends_the_service_but_not_in_the_first_minute(env, clock, capsys, dead):
+    b, _, _ = env
+    threads = {"capture": AliveThread(), "processing": AliveThread()}
+    threads[dead].alive = False
+    b.started_at = b.last_chunk_at = b.last_metrics_at = clock[0]
+    b.check_audio(*threads.values())
+    clock[0] += 59
+    b.check_audio(*threads.values())
+    out = lines(capsys)
+    assert len(out) == 1 and f"Audio {dead} thread is dead" in out[0]
+    clock[0] += 1
+    with pytest.raises(RuntimeError):
+        b.check_audio(*threads.values())
 
 
 def test_queue_hovering_at_its_limit_does_not_flood_the_log(env, clock, capsys, monkeypatch):

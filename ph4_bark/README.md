@@ -17,6 +17,8 @@
   paho's `loop()` and `publish()` report a dead connection only via their return codes, so both are checked;
   failures are logged as `Publish FAILED ...`. (Versions before 12fdc6b ignored them: after a broker restart
   they went silent for good while still logging `Published ...`.)
+- Audio thread dies (e.g. unplugged microphone): the service exits, at the earliest a minute after its start, and
+  systemd restarts it. A capture that only hangs is logged (`No audio captured for ...`), not restarted.
 - Tests: `pytest tests/ph4_bark_tests` (audio deps and paho are stubbed when missing).
 
 ## Dependencies

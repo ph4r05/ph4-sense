@@ -100,6 +100,7 @@ class Bark:
         self.last_chunk_at = 0.0  # monotonic
         self.silent_chunks = 0  # all-zero chunks in a row
         self.last_metrics_at = 0.0  # monotonic
+        self.started_at = 0.0  # monotonic, start of the audio threads
 
     @classmethod
     def build_mqtt_topic(cls) -> str:
@@ -385,11 +386,12 @@ class Bark:
                 log(line)
 
     def check_audio(self, capture_thread: Thread, publish_thread: Thread):
-        """Reports an audio pipeline which delivers nothing; the main loop would not notice it otherwise."""
+        """Reports an audio pipeline which delivers nothing; the main loop would not notice it otherwise.
+        Raises when a thread died, a restart of the service is the only way to get it back."""
         now = time.monotonic()
         chunk_age = now - self.last_chunk_at
         if not capture_thread.is_alive():
-            self.audio_outage.fail("dead", "Audio capture thread is dead, no audio until restart")
+            self.audio_outage.fail("dead", "Audio capture thread is dead")
         elif chunk_age > 60:
             self.audio_outage.fail("stalled", f"No audio captured for {int(chunk_age)} s")
         elif self.silent_chunks * self.chunk_duration >= 60:  # some microphones gate short silence to zeros
@@ -401,13 +403,17 @@ class Bark:
 
         metrics_age = now - self.last_metrics_at
         if not publish_thread.is_alive():
-            self.metrics_outage.fail("dead", "Audio processing thread is dead, nothing to publish until restart")
+            self.metrics_outage.fail("dead", "Audio processing thread is dead")
         elif metrics_age > 180:
             self.metrics_outage.fail("stalled", f"No audio metrics computed for {int(metrics_age)} s")
         else:
             lasted = self.metrics_outage.end()
             if lasted:
                 log(f"Audio metrics are computed again after {lasted}")
+
+        # Run for at least a minute, so that an unplugged microphone does not cause a restart every few seconds.
+        if not (capture_thread.is_alive() and publish_thread.is_alive()) and now - self.started_at >= 60:
+            raise RuntimeError("audio thread is dead, exiting to be restarted by systemd")
 
     def main_loop(self):
         log(
@@ -430,7 +436,7 @@ class Bark:
 
         audio_queue = Queue(maxsize=self.queue_size)
         publish_queue = Queue(maxsize=10)
-        self.last_chunk_at = self.last_metrics_at = time.monotonic()
+        self.started_at = self.last_chunk_at = self.last_metrics_at = time.monotonic()
         capture_thread = Thread(
             target=self.run_thread,
             args=("capture", self.audio_capture_thread, audio_queue, self.chunk_duration, self.sampling_rate),
@@ -476,4 +482,5 @@ if __name__ == "__main__":
         bark.main_loop()
     except Exception as e:
         log(f"Ph4bark crashed: {e!r}")
-        raise
+        traceback.print_exc()
+        os._exit(1)  # skips the PortAudio cleanup, which could hang on a broken audio device
