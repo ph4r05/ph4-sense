@@ -1,0 +1,138 @@
+"""Bark detection and alerts of ph4_bark on synthetic audio."""
+
+import asyncio
+import types
+
+import pytest
+
+np = pytest.importorskip("numpy")
+signal = pytest.importorskip("scipy.signal")
+
+from .test_bark_mqtt import bark_mod  # noqa: E402
+
+SR = 44100
+HOP = 512 / SR
+
+
+def noise(seconds=5.0, level=1e-3):
+    return np.random.default_rng(1).normal(0, level, int(seconds * SR))
+
+
+def tone(audio, at, duration=0.12, base=800, amplitude=0.3):
+    """Adds a bark-like sound: harmonics with a fast attack and a decay"""
+    t = np.arange(int(duration * 2 * SR)) / SR
+    wave = sum(np.sin(2 * np.pi * base * k * t) / k**2 for k in (1, 2, 3))
+    envelope = np.minimum(t / 0.01, 1) * np.exp(-np.maximum(t - duration * 0.6, 0) / 0.03)
+    start = int(at * SR)
+    audio[start : start + len(t)] += amplitude * wave * envelope
+    return audio
+
+
+def run(audio, detector=None):
+    detector = detector or bark_mod.BarkDetector()
+    frequencies, _, spectrum = signal.stft(audio, fs=SR, nperseg=1024)
+    return detector.process(frequencies, np.abs(spectrum) ** 2, HOP)
+
+
+def test_counts_single_barks():
+    audio = noise()
+    for at in (0.5, 1.0, 2.5, 4.0):
+        tone(audio, at)
+    events = run(audio)
+    assert [round(e.time, 1) for e in events] == pytest.approx([0.5, 1.0, 2.5, 4.0], abs=0.15)
+    assert all(e.above > 30 for e in events)
+
+
+@pytest.mark.parametrize(
+    "audio",
+    [
+        noise(),
+        np.zeros(5 * SR),
+        tone(noise(), 1, base=150),  # low thump
+        tone(noise(), 1, base=5000),  # squeak
+        tone(noise(), 1, duration=1.5),  # long tone
+        tone(noise(), 1, amplitude=0.001),  # too quiet
+    ],
+    ids=["noise", "digital silence", "low", "high", "long", "quiet"],
+)
+def test_ignores_other_sounds(audio):
+    assert run(audio) == []
+
+
+def barks(*times):
+    return [bark_mod.BarkEvent(t, -20.0, 40.0) for t in times]
+
+
+def test_episode_sends_one_start_and_one_summary():
+    alert = bark_mod.BarkAlert(count=3, window=30, quiet=120)
+    assert alert.update(barks(1, 2), 5) == []
+    start = alert.update(barks(6), 10)
+    assert len(start) == 1 and start[0].startswith("Dog is barking: 3 barks in 0:00:05, loudest -20 dB")
+    assert alert.update(barks(20, 40, 41), 45) == []
+    assert alert.update([], 160) == []
+    end = alert.update([], 165)
+    assert len(end) == 1 and "Barking stopped: 6 barks in 0:00:40" in end[0]
+    assert len(alert.finished) == 1
+    assert alert.update([], 300) == []
+
+
+def test_rare_barks_do_not_alert():
+    alert = bark_mod.BarkAlert(count=3, window=30)
+    for t in range(0, 600, 20):
+        assert alert.update(barks(t), t + 5) == []
+
+
+class FakeBot:
+    def __init__(self):
+        self.sent = []
+
+    def notify(self, text):
+        self.sent.append(text)
+
+
+def test_chunk_is_detected_and_sent(monkeypatch):
+    monkeypatch.setenv("MQTT_TOPIC", "bark/test")
+    b = bark_mod.Bark()
+    b.bot = FakeBot()
+    audio = noise()
+    for at in (0.5, 1.5, 2.5):
+        tone(audio, at)
+    frequencies, times, spectrum = signal.stft(audio, fs=SR, nperseg=1024)
+    metrics = {"frequencies": frequencies, "power": np.abs(spectrum) ** 2, "times": times}
+    assert len(b.detect_barks(metrics)) == 3
+    assert set(metrics) == {"times"}, "the spectrum must not be kept for a minute"
+    assert len(b.bot.sent) == 1
+    assert "Barking now: 3 barks" in b.status_text() and "500-2000 Hz" in b.status_text()
+
+
+def test_bot_is_optional(monkeypatch):
+    monkeypatch.delenv("BOT_APIKEY", raising=False)
+    assert bark_mod.BarkBot.create(str, str) is None
+
+
+def test_bot_sends_unless_muted(monkeypatch):
+    pytest.importorskip("ph4monitlib.tbot")
+    monkeypatch.setenv("BOT_APIKEY", "1:test")
+    monkeypatch.setenv("BOT_USER_IDS", "11, 12")
+    monkeypatch.setenv("BOT_CHAT_IDS", "11")
+    bot = bark_mod.BarkBot(lambda: "status", lambda: "log")
+    assert bot.telegram.allowed_userids == [11, 12]
+    sent = []
+
+    async def send_message(chat_id, text, **kwargs):
+        sent.append((chat_id, text))
+
+    # No network: the bot is ready, only its sending is replaced
+    async def ready():
+        bot.telegram.bot_app = types.SimpleNamespace(bot=types.SimpleNamespace(send_message=send_message))
+
+    bot.start = ready
+    from threading import Thread
+
+    Thread(target=bot.run, daemon=True).start()
+    bot.notify("one")
+    bot.mute.mute("10m")
+    bot.notify("two")
+    asyncio.run_coroutine_threadsafe(asyncio.sleep(0.1), bot.loop).result(5)
+    bot.loop.call_soon_threadsafe(bot.loop.stop)
+    assert sent == [(11, "one")]

@@ -17,6 +17,8 @@ Environment=DNS_PUBLIC=tcp
 Environment=TORSOCKS_ALLOW_INBOUND=1
 Environment=PYTHONUNBUFFERED=1
 EnvironmentFile=/etc/ph4bark.env
+# Telegram token and ids, optional, not touched by install.sh
+EnvironmentFile=-/etc/ph4bark.secret.env
 
 ExecStart=/etc/ph4bark/ph4bark.sh
 StandardOutput=append:/var/log/ph4bark.log

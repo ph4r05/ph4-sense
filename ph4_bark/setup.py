@@ -10,6 +10,7 @@ install_requires = [
     "coloredlogs",
     "pyaudio",
     "librosa",
+    "scipy",
     "sounddevice",
     "numpy<2",
     "paho-mqtt",
@@ -20,6 +21,10 @@ dev_extras = [
     "pep8",
     "tox",
     "pypandoc",
+]
+
+telegram_extras = [
+    "ph4-monitlib>=0.1.3",
 ]
 
 test_extras = [
@@ -74,6 +79,7 @@ setup(
     install_requires=install_requires,
     extras_require={
         "dev": dev_extras,
+        "telegram": telegram_extras,
         "test": test_extras,
         "docs": docs_extras,
     },

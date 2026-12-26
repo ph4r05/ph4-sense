@@ -1,19 +1,22 @@
+import asyncio
 import json
+import logging
 import os
 import queue
 import socket
 import time
 import traceback
+from collections import deque
 from datetime import timedelta
 from queue import Queue
 from threading import Thread
-from typing import Optional, Union
+from typing import List, NamedTuple, Optional, Union
 
 import librosa
 import numpy as np
 import paho.mqtt.client as mqtt  # paho-mqtt
 import sounddevice as sd
-from scipy.signal import stft
+from scipy.signal import find_peaks, stft
 
 
 def log(*args):
@@ -61,6 +64,219 @@ def str2bool(value: Union[None, bool, str]) -> bool:
     return False
 
 
+class BarkEvent(NamedTuple):
+    time: float  # audio clock, seconds
+    level: float  # dB in the bark band, relative to full scale
+    above: float  # dB above the background
+
+
+class BarkDetector:
+    """Finds single barks: short, loud peaks with most of the energy in the bark band.
+
+    The one-minute averages published for HA cannot show this, a 0.15 s bark is only 0.25 % of the averaged time.
+    The defaults were measured on the ESC-50 recordings, see README.
+    """
+
+    REFERENCE = (100, 11000)  # Hz, the band energy is compared to this range
+    HISTORY = 12  # chunks for the background level, 1 minute
+    PROMINENCE = 10  # dB, a dip between two barks
+    MIN_DISTANCE = 0.09  # s
+
+    def __init__(self, band=(500, 2000), snr=15.0, min_level=-50.0, share=0.85, min_duration=0.05, max_duration=0.3):
+        self.band = band  # Hz
+        self.snr = snr  # dB above the background
+        self.min_level = min_level  # dB, quieter sounds are ignored
+        self.share = share  # part of the energy which has to be in the band
+        self.min_duration = min_duration  # s, time within 10 dB of the peak
+        self.max_duration = max_duration
+        self.history: deque = deque(maxlen=self.HISTORY)
+        self.background = 0.0
+        self.peak = 0.0  # loudest moment of the last chunk, bark or not
+
+    @classmethod
+    def from_env(cls) -> "BarkDetector":
+        low, high = os.getenv("BARK_BAND", "500-2000").split("-")
+        return cls(
+            band=(float(low), float(high)),
+            snr=float(os.getenv("BARK_SNR_DB", "15")),
+            min_level=float(os.getenv("BARK_MIN_DB", "-50")),
+            share=float(os.getenv("BARK_SHARE", "0.85")),
+        )
+
+    def process(self, frequencies, power, hop: float, clock: float = 0.0) -> List[BarkEvent]:
+        """power: |STFT|^2 of one chunk [frequency, time], hop: seconds between frames, clock: start of the chunk"""
+
+        def energy(low, high):
+            return power[(frequencies >= low) & (frequencies < high)].sum(axis=0)
+
+        band, total = energy(*self.band), energy(*self.REFERENCE)
+        level = 10 * np.log10(band + 1e-12)
+        self.history.append(level)
+        self.background = float(np.percentile(np.concatenate(self.history), 20))
+        self.peak = float(level.max())
+        threshold = max(self.background + self.snr, self.min_level)
+
+        # Padded, so that a peak on the edge of the chunk counts too
+        padded = np.concatenate(([-120.0], level, [-120.0]))
+        distance = max(1, round(self.MIN_DISTANCE / hop))
+        peaks, _ = find_peaks(padded, height=threshold, prominence=self.PROMINENCE, distance=distance)
+
+        events = []
+        for peak in peaks - 1:
+            start = end = peak
+            while start > 0 and level[start - 1] >= level[peak] - 10:
+                start -= 1
+            while end < len(level) - 1 and level[end + 1] >= level[peak] - 10:
+                end += 1
+            duration = (end - start + 1) * hop
+            share = band[start : end + 1].sum() / (total[start : end + 1].sum() + 1e-15)
+            if self.min_duration <= duration <= self.max_duration and share >= self.share:
+                peak_level = float(level[peak])
+                events.append(BarkEvent(clock + float(peak) * hop, peak_level, peak_level - self.background))
+        return events
+
+
+class BarkAlert:
+    """Turns barks into messages: one when barking starts, one with a summary when it ends."""
+
+    def __init__(self, count: int = 3, window: float = 30, quiet: float = 120):
+        self.count = count  # barks in the window which start an episode
+        self.window = window  # s
+        self.quiet = quiet  # s without a bark which end the episode
+        self.recent: deque = deque()
+        self.episode: List[BarkEvent] = []
+        self.finished: deque = deque(maxlen=20)  # (wall time of the end, summary)
+
+    @classmethod
+    def from_env(cls) -> "BarkAlert":
+        return cls(
+            count=int(os.getenv("BARK_ALERT_COUNT", "3")),
+            window=float(os.getenv("BARK_ALERT_WINDOW", "30")),
+            quiet=float(os.getenv("BARK_ALERT_QUIET", "120")),
+        )
+
+    def update(self, events: List[BarkEvent], clock: float) -> List[str]:
+        """clock: end of the processed audio. Audio time, so a backlog in the queue does not look like fast barking."""
+        messages = []
+        for event in events:
+            if self.episode:
+                self.episode.append(event)
+                continue
+            self.recent.append(event)
+            while event.time - self.recent[0].time > self.window:
+                self.recent.popleft()
+            if len(self.recent) >= self.count:
+                self.episode = list(self.recent)
+                self.recent.clear()
+                messages.append(f"Dog is barking: {self.summary()}")
+        if self.episode and clock - self.episode[-1].time >= self.quiet:
+            summary = self.summary()
+            self.finished.append((time.time(), summary))
+            self.episode = []
+            messages.append(f"Barking stopped: {summary}")
+        return messages
+
+    def summary(self) -> str:
+        lasted = timedelta(seconds=round(self.episode[-1].time - self.episode[0].time))
+        loudest = max(self.episode, key=lambda e: e.level)
+        return (
+            f"{len(self.episode)} barks in {lasted}, "
+            f"loudest {loudest.level:.0f} dB ({loudest.above:.0f} dB above the background)"
+        )
+
+
+class BarkBot:
+    """Telegram bot in its own thread. Same library and commands as upsMonit and connmon use."""
+
+    def __init__(self, status_fnc, log_fnc):
+        # Imported here, the daemon works also without the bot and its library
+        from ph4monitlib.mute import Mute
+        from ph4monitlib.tbot import TelegramBot
+
+        def ids(name):
+            return [int(x) for x in os.getenv(name, "").replace(",", " ").split()]
+
+        self.status_fnc = status_fnc
+        self.log_fnc = log_fnc
+        self.mute = Mute()
+        self.telegram = TelegramBot(os.getenv("BOT_APIKEY"), timeout=15)
+        self.telegram.allowed_userids = ids("BOT_USER_IDS")
+        self.telegram.allowed_usernames = os.getenv("BOT_USERNAMES", "").replace(",", " ").split()
+        self.telegram.registered_chat_ids_set = set(ids("BOT_CHAT_IDS"))
+        self.loop = asyncio.new_event_loop()
+
+    @classmethod
+    def create(cls, status_fnc, log_fnc) -> Optional["BarkBot"]:
+        """Returns None if the bot is not configured or cannot run, metrics have to work anyway."""
+        if not os.getenv("BOT_APIKEY"):
+            log("Telegram bot is not configured (BOT_APIKEY), no bark alerts")
+            return None
+        try:
+            bot = cls(status_fnc, log_fnc)
+        except Exception as e:
+            log(f"Telegram bot cannot start, no bark alerts: {e!r}")
+            return None
+        # httpx logs each request URL at INFO, and the Telegram URL contains the bot token
+        logging.getLogger("httpx").setLevel(logging.WARNING)
+        Thread(target=bot.run, daemon=True).start()
+        return bot
+
+    def run(self):
+        asyncio.set_event_loop(self.loop)
+        self.loop.create_task(self.telegram.start_with_retry(self.start))
+        self.loop.run_forever()
+
+    async def start(self):
+        from telegram.ext import CommandHandler
+
+        self.telegram.init_bot()
+        self.telegram.add_help_commands(
+            [
+                "/status - barks and sound levels now",
+                "/log - latest barking",
+                "/mute_tel <time> - mute bark alerts, e.g. for 30s, 10m, 2h or 1d",
+                "/unmute_tel - unmute bark alerts",
+            ]
+        )
+        for name in ("status", "log", "mute_tel", "unmute_tel"):
+            self.telegram.add_handler(CommandHandler(name, getattr(self, f"cmd_{name}")))
+        await self.telegram.start_bot_async()
+        log("Telegram bot started")
+
+    async def cmd_status(self, update, context):
+        async with self.telegram.handler_helper("status", update, context) as hlp:
+            if hlp.auth_ok:
+                muted = "\nAlerts are muted" if self.mute.is_muted() else ""
+                await hlp.reply_msg(self.status_fnc() + muted)
+
+    async def cmd_log(self, update, context):
+        async with self.telegram.handler_helper("log", update, context) as hlp:
+            if hlp.auth_ok:
+                await hlp.reply_msg(self.log_fnc())
+
+    async def cmd_mute_tel(self, update, context):
+        async with self.telegram.handler_helper("mute_tel", update, context) as hlp:
+            if hlp.auth_ok:
+                await hlp.cmd_mute(self.mute, "bark alerts")
+
+    async def cmd_unmute_tel(self, update, context):
+        async with self.telegram.handler_helper("unmute_tel", update, context) as hlp:
+            if hlp.auth_ok:
+                self.mute.unmute()
+                await hlp.reply_msg("OK: unmuted bark alerts")
+
+    def notify(self, text: str):
+        """Can be called from any thread, does not wait for the delivery."""
+        if self.mute.is_muted():
+            return
+
+        def done(future):
+            if future.exception():
+                log(f"Telegram message was not sent: {future.exception()!r}")
+
+        asyncio.run_coroutine_threadsafe(self.telegram.send_telegram_notif(text), self.loop).add_done_callback(done)
+
+
 class Bark:
     BIRTH_TOPIC = "homeassistant/status"
     # HA recommends a short delay after its birth message before re-sending discovery/state,
@@ -101,6 +317,12 @@ class Bark:
         self.silent_chunks = 0  # all-zero chunks in a row
         self.last_metrics_at = 0.0  # monotonic
         self.started_at = 0.0  # monotonic, start of the audio threads
+
+        self.detector = BarkDetector.from_env()
+        self.alert = BarkAlert.from_env()
+        self.bot: Optional[BarkBot] = None
+        self.audio_clock = 0.0  # seconds of the processed audio
+        self.last_events: deque = deque(maxlen=5)  # (wall time, bark)
 
     @classmethod
     def build_mqtt_topic(cls) -> str:
@@ -199,6 +421,9 @@ class Bark:
             [
                 ("RMS", "rms"),
                 ("ZC", "zero_crossings"),
+                ("Count", "bark_count"),
+                ("Peak", "bark_peak"),
+                ("Background", "bark_background"),
             ]
             + [(f"MFCC {i}", f"mfccs[{i}]") for i in range(0, 13)]
             + [(f"MelB {i}", f"mel_band_energies[{i}]") for i in range(0, 6)]
@@ -209,7 +434,7 @@ class Bark:
         for key, value in desc:
             unique_id = f"{self.topic_normalize(topic)}_{self.topic_normalize(key)}"
             discovery_topic = f"homeassistant/sensor/{unique_id}/config"
-            unit = "db"
+            unit = "barks" if value == "bark_count" else "db"
 
             discovery_payload = {
                 "name": f"Bark {key}{suffix}",
@@ -293,7 +518,47 @@ class Bark:
             "mel_band_energies": mel_band_energies,
             "band_energies_timed": band_energies_timed,
             "times": times,
+            "frequencies": frequencies,
+            "power": np.abs(Zxx) ** 2,
         }
+
+    def detect_barks(self, metrics) -> List[BarkEvent]:
+        """Removes the spectrum from the metrics of one chunk, looks for barks in it and sends the alerts."""
+        frequencies, power, times = metrics.pop("frequencies"), metrics.pop("power"), metrics["times"]
+        events = self.detector.process(frequencies, power, float(times[1] - times[0]), self.audio_clock)
+        self.audio_clock += self.chunk_duration
+        for event in events:
+            log(f"Bark: {event.level:.1f} dB, {event.above:.1f} dB above the background")
+            self.last_events.append((time.time(), event))
+        for message in self.alert.update(events, self.audio_clock):
+            log(message)
+            if self.bot:
+                self.bot.notify(message)
+        return events
+
+    def status_text(self) -> str:
+        d = self.detector
+        now = f"Barking now: {self.alert.summary()}" if self.alert.episode else "Not barking"
+        lines = [
+            now,
+            f"Level {d.band[0]:g}-{d.band[1]:g} Hz: peak {d.peak:.0f} dB, background {d.background:.0f} dB",
+            f"A bark has to reach {max(d.background + d.snr, d.min_level):.0f} dB",
+        ]
+        if self.last_events:
+            lines.append("Last barks:")
+            lines += [
+                f"- {time.strftime('%d.%m. %H:%M:%S', time.localtime(t))}, {e.level:.0f} dB"
+                for t, e in self.last_events
+            ]
+        return "\n".join(lines)
+
+    def log_text(self) -> str:
+        if not self.alert.finished:
+            return "No barking since the start of the service"
+        return "\n".join(
+            f"- until {time.strftime('%d.%m. %H:%M', time.localtime(t))}: {summary}"
+            for t, summary in self.alert.finished
+        )
 
     def aggregate_metrics(self, metrics_list, aggregation_type):
         aggregated_metrics = {
@@ -357,6 +622,7 @@ class Bark:
 
         while True:
             metrics_list = []
+            bark_count, bark_peak = 0, -120.0
 
             tstart = time.time()
             tcomp = 0
@@ -366,6 +632,8 @@ class Bark:
 
                     tmet_stat = time.time()
                     metrics = self.compute_metrics(audio)
+                    bark_count += len(self.detect_barks(metrics))
+                    bark_peak = max(bark_peak, self.detector.peak)
                     metrics_list.append(metrics)
                     tcomp += time.time() - tmet_stat
                 else:
@@ -373,6 +641,9 @@ class Bark:
 
             time_total = time.time() - tstart
             aggregated_metrics = self.aggregate_metrics(metrics_list, self.aggregation_type)
+            aggregated_metrics["bark_count"] = bark_count
+            aggregated_metrics["bark_peak"] = bark_peak
+            aggregated_metrics["bark_background"] = self.detector.background
             publish_queue.put(aggregated_metrics)
             self.last_metrics_at = time.monotonic()
             log(f"Audio aggregated, qsize: {audio_queue.qsize()}, est: {time_total}, comp: {tcomp}")
@@ -424,6 +695,7 @@ class Bark:
             log(f"Audio input device: {sd.query_devices(kind='input')['name']}")
         except Exception as e:
             log(f"Cannot query the audio input device: {e!r}")
+        self.bot = BarkBot.create(self.status_text, self.log_text)
         while True:
             try:
                 self.mqtt_client = self.create_mqtt_client()

@@ -31,7 +31,7 @@ def _stub(name, **attrs):
 
 for _n in ("librosa", "sounddevice", "numpy", "scipy"):
     _stub(_n)
-_stub("scipy.signal", stft=None)
+_stub("scipy.signal", stft=None, find_peaks=None)
 _stub("paho")
 _stub("paho.mqtt")
 _stub(

@@ -6,6 +6,41 @@
 - Mel frequency bands energy
 - MFCCs
 
+- Single barks: count per minute, loudest moment and background level
+
+## Bark detection
+The averages above cover a whole minute and a bark lasts about 0.15 s, so they hardly move. `BarkDetector` works on each
+12 ms frame instead. A bark is a peak which
+
+- is 15 dB above the background (`BARK_SNR_DB`) and louder than `BARK_MIN_DB` (-50 dB, 0 dB = full scale),
+- stays within 10 dB of its maximum for 0.05-0.3 s,
+- has 85 % of its energy (`BARK_SHARE`) in `BARK_BAND`, default `500-2000` Hz. That is Fband 2 + Fband 3.
+
+Three barks in 30 s start an episode (`BARK_ALERT_COUNT`, `BARK_ALERT_WINDOW`), 2 minutes of silence end it
+(`BARK_ALERT_QUIET`). Each bark is logged with its level, use that to set `BARK_MIN_DB` for your microphone and room:
+it is the best protection against speech and TV. All of these are optional variables in `ph4bark.env`.
+
+The band and the limits were chosen on [ESC-50](https://github.com/karolpiczak/ESC-50) (40 clips with dogs of unknown size,
+840 clips of other household sounds, 5 s each) plus some speech. The remaining false alarms are laughing, crying babies,
+sirens, and splashing water.
+
+## Telegram
+Optional, uses the bot from `ph4-monitlib` as upsMonit and connmon do. Commands: `/status`, `/log`, `/mute_tel 2h`,
+`/unmute_tel`, `/help`. Without `BOT_APIKEY` the service runs as before.
+
+1. Create a new bot with `@BotFather`. Each running service needs its own bot, two of them on one token break each other.
+2. `pip3.13 install 'ph4-monitlib>=0.1.3'` on the host.
+3. In `ph4bark.env` of the instance (the ids are not in the public examples):
+```shell
+BOT_USER_IDS=<your Telegram user id>
+BOT_CHAT_IDS=<chat id, the same number for a private chat>
+```
+   and the token in `~/.claude.env` on the workstation: `BARK_BOT_APIKEY=<token from BotFather>`
+   (another key name: `BOT_TOKEN_KEY=<name>` in the instance). `deploy.sh` installs it as
+   `BOT_APIKEY` in `/etc/ph4bark.secret.env` (root, 0600), only for an instance with `BOT_USER_IDS`. `install.sh` alone
+   does not touch this file.
+4. Send `/start` to the bot, it cannot write first. `BOT_CHAT_IDS` keeps the alerts on after a restart.
+
 ## MQTT / Home Assistant
 
 - State: `$MQTT_TOPIC` (default `bark/<hostname>`), JSON with the aggregated metrics, every ~60 s.
