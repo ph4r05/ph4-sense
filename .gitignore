@@ -9,6 +9,7 @@ venv
 .ipynb_checkpoints
 config.json
 config.yaml
+config.yml
 ph4_esp32/config.json
 *.secret.md
 .env
