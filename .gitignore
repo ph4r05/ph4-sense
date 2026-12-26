@@ -12,6 +12,9 @@ config.yaml
 ph4_esp32/config.json
 *.secret.md
 .env
+.claude.env
+.env.*
+!.env.example
 tuya_config.local.h
 ph4_tuyaopen_esp32bridge/tuyaopen/
 ph4_tuyaopen_esp32bridge/.build/
@@ -20,3 +23,6 @@ ph4_tuyaopen_esp32bridge/.build/
 # logic, entity states, GPS attributes) -- private repo, see
 # tuya/README-export.md. Never commit these here.
 tuya/tuya_export/
+
+# Local HA sync tooling + real (private) HA config copy - see HA_SETUP.secret.md
+ha-sync/
