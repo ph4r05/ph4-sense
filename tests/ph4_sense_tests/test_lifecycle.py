@@ -484,3 +484,24 @@ def test_sensirion_patch_is_reproducible_and_idempotent():
     assert module.patch(patched) == (patched, 0)
     bundled = (root / "ph4_sense/sensirion.py").read_text()
     assert module.patch(bundled) == (bundled, 0)
+
+
+def test_raspberry_pi_log_lines_are_flushed_and_timestamped(monkeypatch):
+    import re
+
+    from ph4_sense_py.sense_py import SenseiPy
+
+    class Out:
+        text = pending = ""
+
+        def write(self, data):
+            self.pending += data
+
+        def flush(self):
+            self.text, self.pending = self.text + self.pending, ""
+
+    out = Out()
+    monkeypatch.setattr(sys, "stdout", out)
+    SenseiPy(config_file="unused").print("\n - Connecting", "SCD40")
+    monkeypatch.undo()
+    assert re.match(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d  - Connecting SCD40\n$", out.text)

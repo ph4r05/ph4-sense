@@ -49,8 +49,9 @@ class SenseiPy(Sensei):
         self.args = None
 
     def print_cli(self, msg, *args):
-        # The service log is a plain file, nothing else adds the time.
-        print(time.strftime("%Y-%m-%d %H:%M:%S"), str(msg).lstrip("\n"), *args)
+        # The service log is a plain file: nothing else adds the time, and without flush the lines wait in a buffer
+        # (units installed before June 2025 do not set PYTHONUNBUFFERED).
+        print(time.strftime("%Y-%m-%d %H:%M:%S"), str(msg).lstrip("\n"), *args, flush=True)
 
     def load_config_data(self):
         cfile = self.config_file or "config.json"

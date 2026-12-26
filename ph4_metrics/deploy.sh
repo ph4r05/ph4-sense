@@ -46,4 +46,4 @@ exit 1
 REMOTE
 
 COPYFILE_DISABLE=1 tar czf - -C "$STAGE" . |
-  ssh "$HOST" "d=\$(mktemp -d) && tar xzf - -C \$d && sudo bash \$d/remote.sh '$INSTANCE'; rc=\$?; sudo rm -rf \$d; exit \$rc"
+  ssh "$HOST" "d=\$(mktemp -d) && tar --warning=no-unknown-keyword -xzf - -C \$d && sudo bash \$d/remote.sh '$INSTANCE'; rc=\$?; sudo rm -rf \$d; exit \$rc"

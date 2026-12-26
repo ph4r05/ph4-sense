@@ -68,7 +68,7 @@ cd "$(dirname "$0")"
 CONFIG=/etc/ph4sense/config.yaml
 LOG=/var/log/ph4sense.log
 PY="$(command -v python3.13 || echo /usr/local/bin/python3.13)"
-export PYTHONDONTWRITEBYTECODE=1 PYTHONWARNINGS=ignore
+export PYTHONDONTWRITEBYTECODE=1 PYTHONWARNINGS=ignore PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_ROOT_USER_ACTION=ignore
 
 echo "[+] loading $CONFIG with the new code"
 PYTHONPATH="$PWD/src" "$PY" - "$CONFIG" <<'CHECK'
@@ -104,13 +104,13 @@ echo "[+] restarted, waiting for all topics (2-3 minutes, at most 5)"
 RC=0
 "$PY" topics.py "$CONFIG" before.txt check || RC=1
 echo "--- errors logged since the restart:"
-tail -c "+$((OFFSET + 1))" "$LOG" | grep -iE 'err|fail|unavailable|not connected|stopped|SCD40 no data' | sed -E 's/^[0-9-]{10} [0-9:]{8} //' | cut -c1-160 | sort | uniq -c | sort -rn | head -15 || true
+tail -c "+$((OFFSET + 1))" "$LOG" | grep -iE 'err|fail|unavailable|not connected|stopped|SCD40 no data' | grep -v ' INFO ' | sed -E 's/^[0-9-]{10} [0-9:]{8} //' | cut -c1-160 | sort | uniq -c | sort -rn | head -15 || true
 [ "$RC" = 0 ] && echo "[+] OK" || echo "[!] FAILED"
 echo "--- SCD40:"
-tail -c "+$((OFFSET + 1))" "$LOG" | grep SCD40 | cut -c1-200 | tail -12 || true
+tail -c "+$((OFFSET + 1))" "$LOG" | grep SCD40 | cut -c1-200 | tail -12 || echo "(nothing logged)"
 echo "Roll back: $ROLLBACK"
 exit "$RC"
 REMOTE
 
 COPYFILE_DISABLE=1 tar czf - -C "$STAGE" . |
-  ssh "$HOST" "d=\$(mktemp -d) && tar xzf - -C \$d && sudo bash \$d/remote.sh; rc=\$?; sudo rm -rf \$d; exit \$rc"
+  ssh "$HOST" "d=\$(mktemp -d) && tar --warning=no-unknown-keyword -xzf - -C \$d && sudo bash \$d/remote.sh; rc=\$?; sudo rm -rf \$d; exit \$rc"
