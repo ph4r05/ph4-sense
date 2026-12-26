@@ -8,7 +8,7 @@ setup(
     license="LicenseRef-ph4-sense-Ask-First-1.0",
     packages=find_packages(),
     python_requires=">=3.11",
-    install_requires=["aioesphomeapi>=40"],
-    extras_require={"mqtt": ["paho-mqtt>=2"], "test": ["pytest"]},
+    install_requires=["aioesphomeapi>=40", "paho-mqtt>=2", "pyyaml"],
+    extras_require={"test": ["pytest"]},
     entry_points={"console_scripts": ["ph4-radar = ph4_radar.cli:main"]},
 )

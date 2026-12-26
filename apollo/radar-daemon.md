@@ -59,14 +59,15 @@ Continuous query → 1-min rollups with infinite retention.
 - `ph4radar.service` (dedicated `ph4radar` system user, `Restart=always`, `EnvironmentFile=/etc/ph4radar.env`).
 - `config.yaml`: device host, zones, thresholds, windows. Secrets only in the env file:
   `ESPHOME_API_KEY`, `MQTT_BROKER`, `MQTT_USER`, `MQTT_PASSWORD`, `INFLUX_URL`, `INFLUX_USER`, `INFLUX_PASSWORD`.
+- Encryption: `ESPHOME_API_KEY` (device `api: encryption: key:`) and `ESPHOME_EXPECTED_NAME`; no plaintext fallback once a key is set.
 - Re-send discovery when HA publishes `homeassistant/status = online` (fixes the "discovery only once" gap in ph4_bark).
 - Unit tests: tracker, zones, digest windows fed with recorded frames
   (record a session with a `--record frames.jsonl` flag, replay in tests).
 
 ## Milestones
-1. Collector + frame assembler + `--record` (validate rates, slot swaps).
-2. Zones + fused occupancy + `state` topic → HA.
-3. Digest windows + discovery + systemd install. Logging like `ph4_bark`: throttle a dead sensor,
+1. Collector + frame assembler + `--record` (validate rates, slot swaps). Done 2026-12-17.
+2. Zones + fused occupancy + `state` topic → HA. Done 2026-12-26 (plus a room box against targets outside the window).
+3. Digest windows + discovery + systemd install. Done 2026-12-26 (see `ph4_radar/README.md`). Logging like `ph4_bark`: throttle a dead sensor,
    log errors with `repr` (a timeout has no text), warn when no state updates arrive, logrotate with `copytruncate`.
 4. Tracker, entries/exits, events → alarm automations.
 5. Influx raw + Grafana heatmap; firmware throttle overlay if 1 Hz is too coarse.

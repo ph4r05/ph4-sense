@@ -1,0 +1,16 @@
+# /etc/ph4radar/config.yaml. Coordinates in mm in the LD2450 frame: x left/right (+x = the sensor's left),
+# y away from the sensor. Measure them with `ph4-radar live --frames` while standing at each spot.
+room: room1             # MQTT topics ph4radar/<room>/..., HA device "Radar <room>"
+digest_s: 60            # digest window
+state_every_s: 300      # re-publish the state at least this often
+silent_after_s: 30      # no radar updates for this long -> status offline
+occupancy:
+  persist_s: 1.0        # a target counts after this long (drops single-reading reflections)
+  gap_s: 0.6            # a target may disappear this long without restarting persist_s
+  count_window_s: 3     # people count = median over this window
+  exit_delay_s: 60      # occupied stays on this long after the last target / LD2412 presence
+  zone_hold_s: 5
+  room: {x: [-2000, 2000], y: [0, 4000]}   # targets outside are ignored (the radar sees through windows)
+  zones:
+    desk: {x: [-800, 200], y: [200, 1100]}
+    door: {x: [1000, 2500], y: [600, 2000]}

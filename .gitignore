@@ -26,3 +26,6 @@ bridge_defaults.local.h
 /private/
 /ha-sync
 tuya/tuya_export/
+
+# example instance of ph4_radar (no real values)
+!ph4_radar/4instances/example/config.yaml

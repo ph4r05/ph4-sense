@@ -1,0 +1,30 @@
+# -----------------------------------------
+# /etc/systemd/system/ph4radar.service
+# -----------------------------------------
+[Unit]
+Description=ph4radar (mmWave presence digests to MQTT)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ph4radar
+Group=ph4radar
+WorkingDirectory=/var/lib/ph4radar
+Type=simple
+Environment=PYTHONUNBUFFERED=1
+Environment=RADAR_CONFIG=/etc/ph4radar/config.yaml
+EnvironmentFile=/etc/ph4radar.env
+ExecStart=/opt/ph4radar/venv/bin/ph4-radar run
+StandardOutput=append:/var/log/ph4radar.log
+StandardError=append:/var/log/ph4radar.log
+RestartSec=10
+Restart=always
+# hardening: it only needs the network
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/ph4radar /var/log/ph4radar.log
+
+[Install]
+WantedBy=multi-user.target
