@@ -281,7 +281,7 @@ class Blinds(hass.Hass):
             self.log(f"{self.next_sunset_time=}")
             self.on_sun_recompute()
         except Exception as e:
-            self.log(f"Failed to retrieve dusk time state: {e}, {dusk_time_str=}")
+            self.log(f"Failed to retrieve dusk time state: {e!r}, {dusk_time_str=}")
 
     def on_sun_recompute(self):
         self.on_morning_recompute()
@@ -294,7 +294,7 @@ class Blinds(hass.Hass):
             val = self.get_state(field)
             return self.parse_time(val) if val is not None else None
         except Exception as e:
-            self.log(f"Error parsing time attribute {field}, e: {e}")
+            self.log(f"Error parsing time attribute {field}, e: {e!r}")
         return None
 
     def update_weekdays_open_time(self, entity=None, attribute=None, old=None, new=None, kwargs=None):
@@ -506,7 +506,7 @@ class Blinds(hass.Hass):
             self.morning_timer = self.run_at(self.blinds_morning_context_automated, adjusted_time)
             # self.set_state("input_datetime.blinds_morning_final", state=self.fmt_datetime(adjusted_time))
         except Exception as e:
-            self.log(f"Error in morning recomputation: {e}")
+            self.log(f"Error in morning recomputation: {e!r}")
 
     def compute_evening_mode_dusk_timer(self):
         # TODO: maybe (dusk + (midnight - dusk) / 2) in summer
@@ -531,7 +531,7 @@ class Blinds(hass.Hass):
             self.dusk_timer = self.run_at(self.blinds_on_dusk_event, adjusted_dusk_time)
             self.set_state("input_datetime.blinds_dusk_final", state=self.fmt_datetime(adjusted_dusk_time))
         except Exception as e:
-            self.log(f"Error in dusk recomputation: {e}")
+            self.log(f"Error in dusk recomputation: {e!r}")
 
     def compute_noon_full_open_theme_pre_dusk_timer(self):
         target_time = self.next_sunset_time if self.winter_mode else self.next_dusk_time
@@ -563,7 +563,7 @@ class Blinds(hass.Hass):
             self.pre_dusk_timer = self.run_at(self.blinds_on_pre_dusk_event, adjusted_pre_dusk_time)
             self.set_state("input_datetime.blinds_pre_dusk_final", state=self.fmt_datetime(adjusted_pre_dusk_time))
         except Exception as e:
-            self.log(f"Error in pre-dusk recomputation: {e}")
+            self.log(f"Error in pre-dusk recomputation: {e!r}")
 
     def compute_adjusted_pre_dawn_time(self):
         total_offset = self.get_timedelta_offset(self.pre_dawn_offset)
@@ -586,7 +586,7 @@ class Blinds(hass.Hass):
             self.dawn_adjusted_time = adjusted_pre_dawn_time
             self.dawn_timer = self.run_at(self.blinds_on_pre_dawn_event, adjusted_pre_dawn_time)
         except Exception as e:
-            self.log(f"Error in pre-dusk recomputation: {e}")
+            self.log(f"Error in pre-dawn recomputation: {e!r}")
 
     # ------------------------------------------------------------------
     # Scene dispatch: declarative policy first, template fallback after
@@ -649,7 +649,7 @@ class Blinds(hass.Hass):
             ctx = self._build_context(extra_context)
             actions = self.policy.evaluate(name, ctx)
         except PolicyError as e:
-            self.log(f"apply_scene({name!r}) failed: {e}")
+            self.log(f"apply_scene({name!r}) failed: {e!r}")
             return {}
 
         if not actions:
@@ -729,7 +729,7 @@ class Blinds(hass.Hass):
             self.policy = BlindsPolicy.from_yaml_file(policy_file, list(self.blinds.keys()))
             self.log(f"Loaded blinds policy from {policy_file}: " f"{len(self.policy.scene_names)} scene(s)")
         except PolicyError as e:
-            self.log(f"Failed to load policy file {policy_file}: {e}")
+            self.log(f"Failed to load policy file {policy_file}: {e!r}")
             self.policy = None
 
     # ------------------------------------------------------------------
@@ -816,6 +816,7 @@ class Blinds(hass.Hass):
         return self.blinds_req(blind, data)
 
     def blinds_req(self, blind, data):
+        blind_host = None
         try:
             blind_rec = self.blinds[blind]
             blind_host = blind_rec["ip_address"]
@@ -825,7 +826,7 @@ class Blinds(hass.Hass):
             self.log(f"Req: {blind_host}, data: {json.dumps(data)}, response: {response}")
             return response
         except Exception as e:
-            self.log(f"Exception in setting blind: {blind} @ {blind_host}, data: {data}, exc: {e}")
+            self.log(f"Exception in setting blind: {blind} @ {blind_host}, data: {data}, exc: {e!r}")
             return None
 
     def to_bool(self, inp):
