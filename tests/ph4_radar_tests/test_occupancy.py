@@ -1,5 +1,7 @@
 """ph4_radar occupancy, zones and digests on synthetic frames (cases taken from the 2026-12 test session)."""
 
+import pytest
+
 from ph4_radar.frames import Frame, Target
 from ph4_radar.occupancy import OccupancyConfig, OccupancyEngine
 from ph4_radar.pipeline import Pipeline
@@ -81,6 +83,9 @@ def test_pipeline_digest_window():
 
 
 def test_digest_sensors_force_update():
+    mqtt = pytest.importorskip("paho.mqtt.client")
+    if not hasattr(mqtt, "CallbackAPIVersion"):
+        pytest.skip("ph4_radar needs paho-mqtt >= 2")
     from ph4_radar.mqtt_pub import Publisher
 
     pub = Publisher("192.0.2.1", "room1", ["desk"])

@@ -23,20 +23,40 @@ from .frames import Frame, Target
 
 @dataclass
 class Zone:
+    """Axis-aligned rectangle in mm, LD2450 frame (x left/right, y away from the sensor).
+
+    Config: `{x: [a, b], y: [c, d]}`, or a list of such rectangles for an L-shaped etc. zone
+    (the first one fills x_min..y_max, the rest go to `extra`).
+    """
+
     name: str
-    x_min: float  # mm, LD2450 frame (x left/right, y away from the sensor)
+    x_min: float
     x_max: float
     y_min: float
     y_max: float
+    extra: List[Tuple[float, float, float, float]] = field(default_factory=list)
+
+    def rects(self) -> List[Tuple[float, float, float, float]]:
+        return [(self.x_min, self.x_max, self.y_min, self.y_max)] + list(self.extra)
+
+    def contains_xy(self, x: float, y: float) -> bool:
+        return any(x0 <= x <= x1 and y0 <= y <= y1 for x0, x1, y0, y1 in self.rects())
 
     def contains(self, t: Target) -> bool:
-        return self.x_min <= t.x <= self.x_max and self.y_min <= t.y <= self.y_max
+        return self.contains_xy(t.x, t.y)
 
-    @classmethod
-    def from_dict(cls, name: str, d: dict) -> "Zone":
+    @staticmethod
+    def _rect(d: dict) -> Tuple[float, float, float, float]:
         x0, x1 = sorted((float(d["x"][0]), float(d["x"][1])))
         y0, y1 = sorted((float(d["y"][0]), float(d["y"][1])))
-        return cls(name, x0, x1, y0, y1)
+        return x0, x1, y0, y1
+
+    @classmethod
+    def from_dict(cls, name: str, d) -> "Zone":
+        rects = [cls._rect(r) for r in (d if isinstance(d, list) else [d])]
+        if not rects:
+            raise ValueError(f"zone {name}: no rectangles")
+        return cls(name, *rects[0], extra=rects[1:])
 
 
 @dataclass
