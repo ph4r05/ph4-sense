@@ -19,6 +19,8 @@
   they went silent for good while still logging `Published ...`.)
 - Audio thread dies (e.g. unplugged microphone): the service exits, at the earliest a minute after its start, and
   systemd restarts it. A capture that only hangs is logged (`No audio captured for ...`), not restarted.
+- Log: `/var/log/ph4bark.log`, every line has a timestamp. A lasting failure is logged at once, then every 10 minutes,
+  and its end with the duration. The logrotate rule needs `copytruncate`, because systemd keeps the file open.
 - Tests: `pytest tests/ph4_bark_tests` (audio deps and paho are stubbed when missing).
 
 ## Dependencies

@@ -34,6 +34,9 @@ For installation on Raspberry PI, this library can be installed with pip. Python
 Directory [isense_py](isense_py) demonstrates use of this library with RPi. Create custom `config.yaml` from
 `config-example.yaml`. Calling `install.sh` installs the library as a service.
 
+To update an installed service from a workstation over ssh: `tools/deploy_sense.sh <ssh-host>`. It checks the installed
+config with the new code, makes a backup, and verifies that all MQTT topics come back.
+
 ### ESP32
 Sensei works also on ESP32 running Micropython. It can be copied to the board using [VSCode and PyMakr](https://randomnerdtutorials.com/micropython-esp32-esp8266-vs-code-pymakr/).
 
@@ -79,6 +82,13 @@ Gently reminder on a formula for parallel resistors:
 $$
 \frac{1}{R_{\text{total}}} = \frac{1}{R_1} + \frac{1}{R_2} + \frac{1}{R_3} + \ldots + \frac{1}{R_n}
 $$
+
+### Power supply
+SCD4x is the most demanding one: it needs 175-205 mA in short peaks at 3.3 V, although it takes only about 15 mA on average.
+With thin wires, a poor contact or a weak shared 3.3 V supply, the voltage drops with each measurement. Other sensors on the
+bus then fail with I/O errors and the SCD4x resets to idle and stops measuring. Use short supply wires directly to the
+sensor, a 100-470 uF capacitor next to it, or a separate 3.3 V regulator with a common ground.
+How to recognize it in the log: [docs/sensor-refactoring.md](docs/sensor-refactoring.md#reading-the-log).
 
 ### Capacitance
 I²C has capacitance limit 400 pF. With higher values, speed of voltage transition degrades, causing bus to be unreliable.

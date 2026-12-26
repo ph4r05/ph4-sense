@@ -174,6 +174,25 @@ broker deployment test. The heap probe and reconnect soak remain hardware checks
   "no data" without an error. A reading is due every 5 s, so after 15 s without one the module discards the cached
   values (stale data is not published) and re-initializes the sensor, and repeats this every 15 s until readings return.
 
+## Reading the log
+
+On the Pi the service writes to `/var/log/ph4sense.log`; every line has a timestamp and is flushed at once.
+```shell
+ssh <host> "sudo tail -f /var/log/ph4sense.log | grep -E --line-buffered 'SCD40|hdc1080'"
+```
+The SCD4x state is logged at start, before and after a restart (the first five, then every 20th):
+
+- `serial ... (idle)` before a restart: it never started or lost its state; check power first.
+- `serial no answer`, but data-ready works (`0x8000`/`0x0000`): it is probably measuring but delivers nothing.
+- errors for both: it is off the bus; check wiring and power.
+- `measured for N s since its start`: 0 means it never started, a short time means it drops out.
+
+Log rotation has to use `copytruncate`: systemd keeps the file open, so with `create` all lines after a rotation go to a
+file that logrotate later deletes. `tools/deploy_sense.sh` installs the rule; for bark and metrics `install.sh` does.
+
+The ESP32 has no log file. It sends its lines over UDP (`udpLogger` in `config.json`), and they are lost unless something
+listens there.
+
 ## Remaining work
 
 Before deploying (blocking):
@@ -189,6 +208,9 @@ Before deploying (blocking):
    `ph4sense.service`): the runtime changed and paho is no longer used. Confirm
    MQTT topics and payloads arrive unchanged in Home Assistant.
    `tools/deploy_sense.sh <ssh-host>` does this with a config check, backup and a before/after topic check.
+   It updates the library and the logrotate rule only, not the config, launcher or unit from `isense_*/install.sh`.
+   - `host2` (office): done 2026-12-26, all 8 topics are back.
+   - `host1` (living room): not confirmed yet.
 4. **Redeploy ESP32 boards with `mods/`.** Copy the whole `ph4_sense/` directory;
    a board with the old flat files will not start. Only `isense_esp32_bed` has
    written install steps; `isense_esp32_test` uses the same layout.
@@ -206,17 +228,26 @@ To investigate:
   3. Test on the desk: turn the access point off and on, change its channel, block the board on the access point (access list).
   4. If it still hangs: hardware watchdog (`machine.WDT`, longer than the slowest driver call) and
      `machine.reset()` after about 10 minutes without a connection. Also check the power supply (ZH03B fan).
-- **SCD4x going silent.** The module now restarts it; find out why it happens. Office stopped on 2026-12-15, living
-  room on 12-13. Suspect: supply dips when the SPS30 fan starts or cleans itself.
-  2026-12-26, office: it starts fine, measures for about 16 s, then is idle again with the serial number readable, and
-  repeats this after every restart. HDC1080 on the same bus had 7 I/O errors in the same 2 minutes. Points to power or
-  wiring, not to the start sequence. Readings right after a restart jump by 100+ ppm.
-  `grep SCD40 /var/log/ph4sense.log` shows the sensor's state at start, before and after every restart:
-  - `serial ... (idle)` before a restart: it never started or lost its state; look at power first.
-  - `serial no answer` with data-ready `0x8000`/`0x0000` before a restart: it is probably measuring but delivers nothing.
-  - errors for both: it is off the bus; check wiring and power.
+- **SCD4x drops to idle: most likely its power supply.** Office stopped on 2026-12-15, living room on 12-13 (only
+  8 readings since the end of November).
+  - Evidence (office, 2026-12-26): it starts fine, measures for 16-25 s, then is idle again with its serial number
+    readable, after every restart. HDC1080 on the same bus fails with `[Errno 121]` about 7x per minute, always 2-4 s into
+    the SCD4x's 5 s measuring cycle and never while the SCD4x was idle. So each measurement (175-205 mA peak at 3.3 V)
+    seems to pull the shared supply down. A small sample: strong evidence, not proof.
+  - Confirm: disconnect the SCD4x (Pi off) and watch the log for 2-3 minutes. The HDC1080 errors should stop. If not,
+    suspect the HDC1080 or the I2C wiring.
+  - Fix, in this order: reseat or replace the 3.3 V and ground wires; run separate supply wires from the Pi to the SCD4x;
+    100-470 uF capacitor right at the sensor; separate 3.3 V regulator (300 mA or more) with a common ground. If nothing
+    helps, unplug the SPS30 for 10 minutes to rule out its fan, then replace the sensor.
+  - Fixed when: no HDC1080 errors, and the log says `SCD40 is stable again after ... restarts`.
+  - Until then the software only restarts it, and CO2 jumps by 100+ ppm right after a restart: do not automate on it.
+  - Then check the living room the same way.
 - **TVOC/eCO2 baseline is lost on every restart** (SGP30, CCS811), so readings start near 0/400 and need hours to
-  settle. Saving and restoring the baselines would avoid it.
+  settle. Saving and restoring the baselines would avoid it. It is not a scaling error: the raw Eth/H2 signals did not change.
+- **Keep the `bed` log.** Run a small UDP receiver on `host1` (port 9998) as a service that writes to a file. Without it
+  a hang of the board leaves no trace.
+- **Old retained MQTT topics.** A wrong bark deploy left 25 `homeassistant/sensor/bark_host1_*/config` topics and
+  `bark/host1/status` on the broker. Delete them.
 
 Branch housekeeping:
 
