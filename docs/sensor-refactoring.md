@@ -7,10 +7,8 @@ algorithm has a small reproducible MicroPython compatibility patch described bel
 
 ## Status
 
-**Code complete; not yet validated on hardware.** Committed on `tech3` as
-`ab5fb66` (not pushed, not merged into `tech`). Host checks: 79 tests pass and all
-49 MicroPython files compile with `mpy-cross` 1.24.1. See
-[Remaining work](#remaining-work) for what must happen before deployment.
+**Runs on both Pis since 2026-12-26** (`host2`, `host1`), on branch `tech3`, not merged into `tech`. The ESP32 checks are
+still open. See [Remaining work](#remaining-work).
 
 A final review pass against the pre-refactor code (`tech`) found the logic at
 parity, with deliberate improvements (zero TVOC accepted as a valid reading, SGP41
@@ -210,7 +208,7 @@ Before deploying (blocking):
    `tools/deploy_sense.sh <ssh-host>` does this with a config check, backup and a before/after topic check.
    It updates the library and the logrotate rule only, not the config, launcher or unit from `isense_*/install.sh`.
    - `host2` (office): done 2026-12-26, all 8 topics are back.
-   - `host1` (living room): not confirmed yet.
+   - `host1` (living room): deployed 2026-12-26, all topics seen on MQTT at 14:57, the SCD40 too (silent since 12-13).
 4. **Redeploy ESP32 boards with `mods/`.** Copy the whole `ph4_sense/` directory;
    a board with the old flat files will not start. Only `isense_esp32_bed` has
    written install steps; `isense_esp32_test` uses the same layout.
@@ -222,6 +220,10 @@ To investigate:
   restart on 12-25 within a minute, so WiFi or a hang is more likely than MQTT itself. Suspects in the old code:
   `connect_wifi` waits forever for `isconnected()`, umqtt sockets have no timeout, and reconnects are limited to one
   per 3 minutes. The new code retries both WiFi and MQTT with timeouts, but nothing restarts a hung board.
+  Observed 2026-12-26: silent 12:44-13:18 and 13:18-13:42, then gaps of 3-7 minutes, silent again since 14:07. The CCS811
+  TVOC came back at the same level (about 3500) after the gaps, a restart would reset it to near 0. So the board most
+  likely kept running and lost its connection; it neither hung nor rebooted. Not checked yet: signal and disconnect
+  reasons on the access point (`/interface wifi registration-table print detail`, `/log print where topics~"wireless|wifi|caps"`).
   1. Flash the new version (`isense_esp32_bed/deploy.sh`), then compare the gaps over a few days.
   2. Publish diagnostics: uptime, `machine.reset_cause()`, WiFi RSSI and status, free heap, reconnect counts.
      They tell a reboot, a weak signal, a hang and a heap leak apart.
@@ -241,7 +243,7 @@ To investigate:
     helps, unplug the SPS30 for 10 minutes to rule out its fan, then replace the sensor.
   - Fixed when: no HDC1080 errors, and the log says `SCD40 is stable again after ... restarts`.
   - Until then the software only restarts it, and CO2 jumps by 100+ ppm right after a restart: do not automate on it.
-  - Then check the living room the same way.
+  - Living room (`host1`): publishes again since the deploy on 2026-12-26. Watch if it stays, then check it the same way.
 - **TVOC/eCO2 baseline is lost on every restart** (SGP30, CCS811), so readings start near 0/400 and need hours to
   settle. Saving and restoring the baselines would avoid it. It is not a scaling error: the raw Eth/H2 signals did not change.
 - **Keep the `bed` log.** Run a small UDP receiver on `host1` (port 9998) as a service that writes to a file. Without it
