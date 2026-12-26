@@ -99,6 +99,8 @@ Both are wrapped in helper functions `get_paged()` and `get_cursor_paged()`.
 Cloud dumps and LocalTuya files are at its root. `ha/` holds what describes the live HA setup, see
 "Files that describe your home" in [MIGRATION.md](MIGRATION.md).
 
+### Files produced
+
 Both saved in the export directory with a timestamp suffix:
 - `tuya_export_YYYYMMDD_HHMMSS.json` — full nested JSON
 - `devices_YYYYMMDD_HHMMSS.csv` — flat device table for quick reference
