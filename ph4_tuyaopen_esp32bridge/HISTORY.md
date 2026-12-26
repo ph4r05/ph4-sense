@@ -275,8 +275,8 @@ Kconfig defaults or CLI setter for `mqtt_host` yet).
 ## HA MQTT bridge live end-to-end, 2026-09-28
 
 Gave the device a name and a broker to talk to: `src/bridge_defaults.h` now
-holds `BRIDGE_DEFAULT_MQTT_HOST` (`192.0.2.10` — a LAN IP, not a credential,
-so a plain header define per CLAUDE.md policy), `BRIDGE_DEFAULT_DEVICE_NAME`
+holds `BRIDGE_DEFAULT_MQTT_HOST` (example address, the real one is in the
+gitignored `bridge_defaults.local.h`), `BRIDGE_DEFAULT_DEVICE_NAME`
 (`ph4bridge01`), and `BRIDGE_DEFAULT_MQTT_TOPIC_PREFIX` (`ph4/bridge01`),
 referenced from `config.c` instead of the dead `#ifdef CONFIG_HA_MQTT_HOST`
 path that used to be there (that Kconfig symbol was never actually defined

@@ -33,11 +33,10 @@ pip3.13 install pyaudio librosa scipy sounddevice 'numpy<2' paho-mqtt
 
 ## System install
 On the host: `sudo ./install.sh <instance>`, then `sudo systemctl restart ph4bark`. Instances are in `4instances/`
-and set the MQTT broker and topic. The service runs installed copies, so a `git pull` alone does not update it.
+and set the MQTT broker and topic. Copy an example, `deploy.sh` also finds yours in `private/ph4_bark/4instances/`. The service runs installed copies, so a `git pull` alone does not update it.
 
 From a workstation, `deploy.sh` ships this directory over ssh, backs up the installed files to `/var/backups/`,
 runs the same `install.sh`, restarts the service and waits for the first published state:
 ```shell
-ph4_bark/deploy.sh host1 rock5   # topic bark/liv
-ph4_bark/deploy.sh host2 mypi      # topic bark/<hostname>
+ph4_bark/deploy.sh <ssh-host> <instance>
 ```

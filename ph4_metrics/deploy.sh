@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
 # Update ph4metrics on a remote host: ship this directory over one ssh login, back up the installed files,
 # run the regular install.sh <instance> there, restart and wait for the first published state.
-# Usage: ph4_metrics/deploy.sh <ssh-host> <instance>    (instance = directory in 4instances/)
+# Usage: ph4_metrics/deploy.sh <ssh-host> <instance>    (instance = directory in 4instances/ or ../private/ph4_metrics/4instances/)
 set -euo pipefail
 HOST="${1:?Usage: $0 <ssh-host> <instance>}"
 INSTANCE="${2:?Usage: $0 <ssh-host> <instance>, see 4instances/}"
 cd "$(dirname "${BASH_SOURCE[0]}")"
-[ -f "4instances/$INSTANCE/ph4metrics.env" ] || { echo "ERROR: no such instance: $INSTANCE"; exit 1; }
+INSTANCES="../private/ph4_metrics/4instances"   # real ones, not in this public repo
+[ -f "$INSTANCES/$INSTANCE/ph4metrics.env" ] || INSTANCES=4instances
+[ -f "$INSTANCES/$INSTANCE/ph4metrics.env" ] || { echo "ERROR: no such instance: $INSTANCE"; exit 1; }
 
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
-cp -R install.sh ph4metrics.sh ph4metrics.service logrotate 4instances "$STAGE/"
+cp -R install.sh ph4metrics.sh ph4metrics.service logrotate "$STAGE/"
+cp -R "$INSTANCES" "$STAGE/4instances"
 mkdir "$STAGE/ph4_metrics" && cp ph4_metrics/metrics.py "$STAGE/ph4_metrics/"
 cat > "$STAGE/remote.sh" <<'REMOTE'
 set -euo pipefail

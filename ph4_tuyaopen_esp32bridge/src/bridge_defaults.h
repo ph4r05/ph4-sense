@@ -15,7 +15,20 @@
  * Plain #defines here instead of a Kconfig.projbuild option. See HISTORY.md.
  */
 
+/* Your values go to bridge_defaults.local.h (gitignored), it can #define any of these. */
+#if defined(__has_include)
+#if __has_include("bridge_defaults.local.h")
+#include "bridge_defaults.local.h"
+#endif
+#endif
+
+#ifndef BRIDGE_DEFAULT_DEVICE_NAME
 #define BRIDGE_DEFAULT_DEVICE_NAME        "ph4bridge01"
-#define BRIDGE_DEFAULT_MQTT_HOST          "192.0.2.10"   /* LAN IP, not a secret */
+#endif
+#ifndef BRIDGE_DEFAULT_MQTT_HOST
+#define BRIDGE_DEFAULT_MQTT_HOST          "192.0.2.10"   /* example address */
+#endif
 #define BRIDGE_DEFAULT_MQTT_PORT          1883
+#ifndef BRIDGE_DEFAULT_MQTT_TOPIC_PREFIX
 #define BRIDGE_DEFAULT_MQTT_TOPIC_PREFIX  "ph4/bridge01"
+#endif
