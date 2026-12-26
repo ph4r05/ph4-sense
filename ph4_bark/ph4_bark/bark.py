@@ -3,6 +3,8 @@ import os
 import queue
 import socket
 import time
+import traceback
+from datetime import timedelta
 from queue import Queue
 from threading import Thread
 from typing import Optional, Union
@@ -12,6 +14,37 @@ import numpy as np
 import paho.mqtt.client as mqtt  # paho-mqtt
 import sounddevice as sd
 from scipy.signal import stft
+
+
+def log(*args):
+    # The service log is a plain file, nothing else adds the time.
+    print(time.strftime("%Y-%m-%d %H:%M:%S"), *args, flush=True)
+
+
+class Outage:
+    """Log throttle for a lasting failure: each kind is logged at once, then every `repeat` seconds."""
+
+    def __init__(self, repeat: float = 600):
+        self.repeat = repeat
+        self.since: Optional[float] = None
+        self.logged: dict = {}
+
+    def fail(self, kind: str, msg: str):
+        now = time.monotonic()
+        if self.since is None:
+            self.since = now
+        if kind not in self.logged or now - self.logged[kind] >= self.repeat:
+            self.logged[kind] = now
+            lasting = int(now - self.since)
+            log(f"{msg}, failing for {timedelta(seconds=lasting)}" if lasting else msg)
+
+    def end(self) -> Optional[str]:
+        """Ends the failure, returns how long it lasted, None if there was none."""
+        if self.since is None:
+            return None
+        lasted = str(timedelta(seconds=int(time.monotonic() - self.since)))
+        self.since, self.logged = None, {}
+        return lasted
 
 
 def get_hostname():
@@ -57,6 +90,16 @@ class Bark:
         self.discovery_due_at: Optional[float] = None  # when to (re)send discovery; None = not pending
         self.last_payload: Optional[dict] = None  # re-published after HA restart, state topic is not retained
         self.add_host_suffix = str2bool(os.getenv("ADD_HOST_SUFFIX", "0"))
+        self.mqtt_outage = Outage()
+        self.connect_attempts = 0  # during the current outage
+        self.publish_outage = Outage()
+        self.publish_failures = 0
+        self.audio_outage = Outage()
+        self.metrics_outage = Outage()
+        self.queue_outage = Outage()
+        self.last_chunk_at = 0.0  # monotonic
+        self.silent_chunks = 0  # all-zero chunks in a row
+        self.last_metrics_at = 0.0  # monotonic
 
     @classmethod
     def build_mqtt_topic(cls) -> str:
@@ -77,9 +120,13 @@ class Bark:
         return client
 
     def on_connect(self, client, userdata, flags, rc):
-        print(f"MQTT connected, {rc=}")
         if rc != 0:
+            self.mqtt_outage.fail("refused", f"MQTT broker refused the connection: {mqtt.connack_string(rc)} ({rc=})")
             return
+        lasted = self.mqtt_outage.end()
+        after = f" after {lasted} of failures, {self.connect_attempts} connect attempts" if lasted else ""
+        log(f"MQTT connected to {self.mqtt_broker}:{self.mqtt_port}{after}")
+        self.connect_attempts = 0
         # Subscriptions do not survive a reconnect to a restarted broker, so (re)subscribe here.
         client.subscribe(self.mqtt_topic_sub)
         client.subscribe(self.BIRTH_TOPIC)
@@ -87,12 +134,16 @@ class Bark:
         self.schedule_discovery(0)
 
     def on_disconnect(self, client, userdata, rc):
-        print(f"MQTT disconnected, {rc=}")
+        msg = f"MQTT disconnected: {mqtt.error_string(rc)} (rc={int(rc)})"
+        if rc == 0:
+            log(msg)
+        else:
+            self.mqtt_outage.fail("disconnected", msg)
 
     def mqtt_callback(self, client, userdata, message, *args, **kwargs):
         topic = message.topic
         payload = message.payload.decode()
-        print(f"Received MQTT message: {client=}, {userdata=}, {message=}, {topic=}, {payload=}")
+        log(f"Received MQTT message: {client=}, {userdata=}, {message=}, {topic=}, {payload=}")
         if topic == self.BIRTH_TOPIC and payload.strip() == "online":
             # HA (re)started: re-announce entities and push the last state, so HA does not wait
             # for the next aggregation window (~60 s) to show values.
@@ -110,20 +161,30 @@ class Bark:
             self.publish_msg(self.mqtt_topic_recv, json.dumps(self.last_payload))
 
     def reconnect(self, reason):
-        print(f"MQTT connection lost ({reason}), reconnecting")
+        self.connect_attempts += 1
+        attempt = f"attempt {self.connect_attempts}"
+        self.mqtt_outage.fail("lost", f"MQTT connection lost ({reason}), reconnecting, {attempt}")
         try:
             self.mqtt_client.reconnect()  # on_connect re-subscribes and re-sends discovery
         except Exception as e:
-            print(f"MQTT reconnect failed: {e}")
+            self.mqtt_outage.fail(f"reconnect {type(e).__name__}", f"MQTT reconnect failed: {e!r}, {attempt}")
             time.sleep(5)
 
     def publish_msg(self, topic: str, message: str, retain: bool = False) -> bool:
         # paho reports a dead connection only through the return code, it does not raise.
         info = self.mqtt_client.publish(topic, message, retain=retain)
         if info.rc != mqtt.MQTT_ERR_SUCCESS:
-            print(f"Publish FAILED {topic}: {mqtt.error_string(info.rc)}")
+            self.publish_failures += 1
+            reason = f"{mqtt.error_string(info.rc)} ({self.publish_failures} failed publishes)"
+            # A state topic is logged on its own, not hidden behind a failed discovery message.
+            kind = "discovery" if topic.startswith("homeassistant/") else topic
+            self.publish_outage.fail(kind, f"Publish FAILED {topic}: {reason}")
             return False
-        print(f"Published {topic}:", message)
+        lasted = self.publish_outage.end()
+        if lasted:
+            log(f"Publishing works again after {lasted}, {self.publish_failures} publishes failed")
+            self.publish_failures = 0
+        log(f"Published {topic}:", message)
         return True
 
     def publish_payload(self, topic: str, payload: dict) -> bool:
@@ -278,9 +339,16 @@ class Bark:
             audio = sd.rec(int(duration * sampling_rate), samplerate=sampling_rate, channels=1, dtype="float32")
             sd.wait()
             audio = audio.flatten()
+            self.silent_chunks = 0 if audio.any() else self.silent_chunks + 1
+            self.last_chunk_at = time.monotonic()
             if audio_queue.qsize() < self.queue_size:
                 audio_queue.put(audio)
+                # A queue hovering around its limit is still one failure, wait until it really drains.
+                lasted = self.queue_outage.end() if audio_queue.qsize() <= self.queue_size // 2 else None
+                if lasted:
+                    log(f"Audio queue has drained after {lasted}")
             else:
+                self.queue_outage.fail("full", f"Audio queue full ({self.queue_size} chunks), dropping audio")
                 time.sleep(duration)
 
     def publisher_thread(self, audio_queue, publish_queue):
@@ -305,30 +373,74 @@ class Bark:
             time_total = time.time() - tstart
             aggregated_metrics = self.aggregate_metrics(metrics_list, self.aggregation_type)
             publish_queue.put(aggregated_metrics)
-            print(f"Published, qsize: {audio_queue.qsize()}, est: {time_total}, comp: {tcomp}")
+            self.last_metrics_at = time.monotonic()
+            log(f"Audio aggregated, qsize: {audio_queue.qsize()}, est: {time_total}, comp: {tcomp}")
+
+    def run_thread(self, name: str, target, *args):
+        try:
+            target(*args)
+        except Exception as e:
+            log(f"Thread {name} died: {e!r}")
+            for line in traceback.format_exc().splitlines():
+                log(line)
+
+    def check_audio(self, capture_thread: Thread, publish_thread: Thread):
+        """Reports an audio pipeline which delivers nothing; the main loop would not notice it otherwise."""
+        now = time.monotonic()
+        chunk_age = now - self.last_chunk_at
+        if not capture_thread.is_alive():
+            self.audio_outage.fail("dead", "Audio capture thread is dead, no audio until restart")
+        elif chunk_age > 60:
+            self.audio_outage.fail("stalled", f"No audio captured for {int(chunk_age)} s")
+        elif self.silent_chunks * self.chunk_duration >= 60:  # some microphones gate short silence to zeros
+            self.audio_outage.fail("silent", "Captured audio is all zeros, check the microphone")
+        else:
+            lasted = self.audio_outage.end()
+            if lasted:
+                log(f"Audio capture works again after {lasted}")
+
+        metrics_age = now - self.last_metrics_at
+        if not publish_thread.is_alive():
+            self.metrics_outage.fail("dead", "Audio processing thread is dead, nothing to publish until restart")
+        elif metrics_age > 180:
+            self.metrics_outage.fail("stalled", f"No audio metrics computed for {int(metrics_age)} s")
+        else:
+            lasted = self.metrics_outage.end()
+            if lasted:
+                log(f"Audio metrics are computed again after {lasted}")
 
     def main_loop(self):
-        print(
+        log(
             f"Starting Ph4bark, {self.mqtt_broker=}, {self.mqtt_port=}, {self.mqtt_topic_recv=}, {self.mqtt_topic_sub=}"
+            f", client_id={self.mqtt_topic_recv}, {self.add_host_suffix=}, {self.sampling_rate=}, pid={os.getpid()}"
         )
+        try:
+            log(f"Audio input device: {sd.query_devices(kind='input')['name']}")
+        except Exception as e:
+            log(f"Cannot query the audio input device: {e!r}")
         while True:
             try:
                 self.mqtt_client = self.create_mqtt_client()
-                print("MQTT client connected")
                 break
             except Exception as e:
-                print(f"Error in MQTT client {e}")
+                self.connect_attempts += 1
+                msg = f"MQTT connect to {self.mqtt_broker}:{self.mqtt_port} failed: {e!r}"
+                self.mqtt_outage.fail(type(e).__name__, f"{msg}, attempt {self.connect_attempts}, retrying every 60 s")
                 time.sleep(60)
 
         audio_queue = Queue(maxsize=self.queue_size)
         publish_queue = Queue(maxsize=10)
+        self.last_chunk_at = self.last_metrics_at = time.monotonic()
         capture_thread = Thread(
-            target=self.audio_capture_thread, args=(audio_queue, self.chunk_duration, self.sampling_rate)
+            target=self.run_thread,
+            args=("capture", self.audio_capture_thread, audio_queue, self.chunk_duration, self.sampling_rate),
         )
         capture_thread.daemon = True
         capture_thread.start()
 
-        publish_thread = Thread(target=self.publisher_thread, args=(audio_queue, publish_queue))
+        publish_thread = Thread(
+            target=self.run_thread, args=("processing", self.publisher_thread, audio_queue, publish_queue)
+        )
         publish_thread.daemon = True
         publish_thread.start()
 
@@ -340,23 +452,28 @@ class Bark:
                     if rc != mqtt.MQTT_ERR_SUCCESS:
                         self.reconnect(mqtt.error_string(rc))
                 except Exception as e:
-                    print(f"Error in MQTT loop {e}")
-                    self.reconnect(e)
+                    self.mqtt_outage.fail(f"loop {type(e).__name__}", f"Error in MQTT loop: {e!r}")
+                    self.reconnect(repr(e))
 
                 self.maybe_send_discovery()
+                self.check_audio(capture_thread, publish_thread)
 
                 while not publish_queue.empty():
                     try:
                         metrics = publish_queue.get(block=False)
                         if self.publish(metrics):
-                            print(f"Publish message sent, queue size: {publish_queue.qsize()}")
+                            log(f"Publish message sent, queue size: {publish_queue.qsize()}")
                     except queue.Empty:
                         continue
                     except Exception as e:
-                        print(f"Error while publishing message {e}")
+                        self.publish_outage.fail(type(e).__name__, f"Error while publishing message: {e!r}")
                 time.sleep(0.0001)  # Yield to allow other tasks to run
 
 
 if __name__ == "__main__":
     bark = Bark()
-    bark.main_loop()
+    try:
+        bark.main_loop()
+    except Exception as e:
+        log(f"Ph4bark crashed: {e!r}")
+        raise

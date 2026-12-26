@@ -7,6 +7,7 @@ so this runs anywhere; the MQTT client is a recording fake.
 import importlib
 import json
 import os
+import re
 import sys
 import types
 
@@ -39,6 +40,7 @@ _stub(
     CallbackAPIVersion=types.SimpleNamespace(VERSION1=1),
     MQTT_ERR_SUCCESS=0,
     error_string=str,
+    connack_string=str,
 )
 
 sys.path.insert(0, os.path.join(ROOT, "ph4_bark"))
@@ -178,3 +180,160 @@ def test_main_loop_reconnects_when_loop_reports_lost_connection(env, monkeypatch
     with pytest.raises(Stop):
         b.main_loop()
     assert calls == ["reconnect"]
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    now = [5000.0]
+    monkeypatch.setattr(bark_mod.time, "monotonic", lambda: now[0])
+    return now
+
+
+def lines(capsys):
+    return capsys.readouterr().out.splitlines()
+
+
+STAMP = r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d "
+
+
+def test_lines_are_timestamped_and_deploy_grep_still_matches(env, capsys):
+    b, c, _ = env
+    b.on_connect(c, None, {}, 0)
+    b.publish_payload("bark/test", {"rms": 1})
+    out = lines(capsys)
+    assert out and all(re.match(STAMP, line) for line in out)
+    assert any("Published bark/test: {" in line for line in out), "ph4_bark/deploy.sh greps for this"
+
+
+def test_broker_outage_is_throttled_and_recovery_logged(env, clock, capsys, monkeypatch):
+    b, c, _ = env
+
+    def refuse():
+        raise ConnectionRefusedError()
+
+    c.reconnect = refuse
+    monkeypatch.setattr(bark_mod.time, "sleep", lambda s: None)
+    b.on_disconnect(c, None, 7)
+    for _ in range(100):  # 500 s
+        b.reconnect("lost")
+        clock[0] += 5
+    out = lines(capsys)
+    assert len(out) == 3, out
+    assert "MQTT disconnected" in out[0] and "ConnectionRefusedError()" in out[2]
+
+    clock[0] += 100
+    b.reconnect("lost")
+    out = lines(capsys)
+    assert len(out) == 2 and "attempt 101" in out[0] and "failing for 0:10:00" in out[0]
+
+    b.on_connect(c, None, {}, 0)
+    out = lines(capsys)
+    assert "MQTT connected to localhost:1883 after 0:10:00 of failures, 101 connect attempts" in out[0]
+    b.on_connect(c, None, {}, 0)
+    assert "failures" not in lines(capsys)[0]
+
+
+def test_publish_failure_is_logged_once_then_periodically(env, clock, capsys):
+    b, c, _ = env
+    c.rc = 4
+    for _ in range(10):
+        b.publish_msg("bark/test", "{}")
+        clock[0] += 60
+    assert len(lines(capsys)) == 1
+    b.publish_msg("bark/test", "{}")
+    assert "(11 failed publishes), failing for 0:10:00" in lines(capsys)[0]
+
+    c.rc = 0
+    b.publish_msg("bark/test", "{}")
+    assert "Publishing works again after 0:10:00, 11 publishes failed" in lines(capsys)[0]
+
+
+class AliveThread:
+    alive = True
+
+    def is_alive(self):
+        return self.alive
+
+
+def test_silent_or_stalled_audio_is_reported(env, clock, capsys):
+    b, _, _ = env
+    capture, processing = AliveThread(), AliveThread()
+    b.last_chunk_at = b.last_metrics_at = clock[0]
+    b.check_audio(capture, processing)
+    assert not lines(capsys)
+
+    b.silent_chunks = 11
+    b.check_audio(capture, processing)
+    assert not lines(capsys), "a short digital silence is not a fault"
+    b.silent_chunks = 12
+    b.check_audio(capture, processing)
+    b.check_audio(capture, processing)
+    out = lines(capsys)
+    assert len(out) == 1 and "all zeros" in out[0]
+
+    b.silent_chunks = 0
+    clock[0] += 200
+    b.check_audio(capture, processing)
+    out = lines(capsys)
+    assert "No audio captured for 200 s" in out[0] and "No audio metrics computed" in out[1]
+
+    b.last_chunk_at = b.last_metrics_at = clock[0]
+    b.check_audio(capture, processing)
+    out = lines(capsys)
+    assert "Audio capture works again" in out[0] and "computed again" in out[1]
+
+    capture.alive = False
+    b.check_audio(capture, processing)
+    assert "capture thread is dead" in lines(capsys)[0]
+
+
+def test_queue_hovering_at_its_limit_does_not_flood_the_log(env, clock, capsys, monkeypatch):
+    b, _, _ = env
+
+    class Stop(BaseException):
+        pass
+
+    class Audio:
+        def flatten(self):
+            return self
+
+        def any(self):
+            return True
+
+    sizes = [300, 299, 300, 299, 300, 100]
+
+    class FakeQueue:
+        def qsize(self):
+            return sizes[0]
+
+        def put(self, item):
+            pass
+
+    chunks = iter(range(len(sizes)))
+
+    def wait():
+        if next(chunks, None) is None:
+            raise Stop
+        if clock[0] > 5000:
+            sizes.pop(0)
+        clock[0] += 5
+
+    monkeypatch.setattr(bark_mod.sd, "rec", lambda *a, **kw: Audio(), raising=False)
+    monkeypatch.setattr(bark_mod.sd, "wait", wait, raising=False)
+    monkeypatch.setattr(bark_mod.time, "sleep", lambda s: None)
+    with pytest.raises(Stop):
+        b.audio_capture_thread(FakeQueue(), 5, 44100)
+    out = lines(capsys)
+    assert len(out) == 2 and "Audio queue full" in out[0] and "has drained after 0:00:25" in out[1], out
+
+
+def test_thread_death_is_logged_with_cause(env, capsys):
+    b, _, _ = env
+
+    def boom():
+        raise OSError("device unplugged")
+
+    b.run_thread("capture", boom)
+    out = lines(capsys)
+    assert "Thread capture died: OSError('device unplugged')" in out[0]
+    assert all(re.match(STAMP, line) for line in out) and any("Traceback" in line for line in out)

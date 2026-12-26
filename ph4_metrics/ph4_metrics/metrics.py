@@ -3,6 +3,7 @@ import os
 import socket
 import subprocess
 import time
+from datetime import timedelta
 from typing import Optional
 
 import paho.mqtt.client as mqtt  # paho-mqtt
@@ -19,6 +20,37 @@ class Metrics:
     mem_percent: Optional[float] = None
 
 
+def log(*args):
+    # The service log is a plain file, nothing else adds the time.
+    print(time.strftime("%Y-%m-%d %H:%M:%S"), *args, flush=True)
+
+
+class Outage:
+    """Log throttle for a lasting failure: each kind is logged at once, then every `repeat` seconds."""
+
+    def __init__(self, repeat: float = 600):
+        self.repeat = repeat
+        self.since: Optional[float] = None
+        self.logged: dict = {}
+
+    def fail(self, kind: str, msg: str):
+        now = time.monotonic()
+        if self.since is None:
+            self.since = now
+        if kind not in self.logged or now - self.logged[kind] >= self.repeat:
+            self.logged[kind] = now
+            lasting = int(now - self.since)
+            log(f"{msg}, failing for {timedelta(seconds=lasting)}" if lasting else msg)
+
+    def end(self) -> Optional[str]:
+        """Ends the failure, returns how long it lasted, None if there was none."""
+        if self.since is None:
+            return None
+        lasted = str(timedelta(seconds=int(time.monotonic() - self.since)))
+        self.since, self.logged = None, {}
+        return lasted
+
+
 def get_hostname():
     return socket.gethostname()
 
@@ -32,7 +64,11 @@ class MetricsCollector:
         self.mqtt_port = 1883
         self.mqtt_topic_recv = self.build_mqtt_topic()
         self.mqtt_topic_sub = self.mqtt_topic_recv + "/sub"
-        self.err_ssd_shown = False
+        self.mqtt_outage = Outage()
+        self.connect_attempts = 0  # during the current outage
+        self.publish_outage = Outage()
+        self.publish_failures = 0
+        self.source_outages: dict = {}
         self.discovery_sent = False
         self.metrics = Metrics()
 
@@ -53,29 +89,39 @@ class MetricsCollector:
         return client
 
     def on_connect(self, client, userdata, flags, rc):
-        print(f"MQTT connected, {rc=}")
         if rc != 0:
+            self.mqtt_outage.fail("refused", f"MQTT broker refused the connection: {mqtt.connack_string(rc)} ({rc=})")
             return
+        lasted = self.mqtt_outage.end()
+        after = f" after {lasted} of failures, {self.connect_attempts} connect attempts" if lasted else ""
+        log(f"MQTT connected to {self.mqtt_broker}:{self.mqtt_port}{after}")
+        self.connect_attempts = 0
         # Subscriptions do not survive a reconnect to a restarted broker, so (re)subscribe here.
         client.subscribe(self.mqtt_topic_sub)
         client.subscribe(self.BIRTH_TOPIC)
         self.discovery_sent = False
 
     def on_disconnect(self, client, userdata, rc):
-        print(f"MQTT disconnected, {rc=}")
+        msg = f"MQTT disconnected: {mqtt.error_string(rc)} (rc={int(rc)})"
+        if rc == 0:
+            log(msg)
+        else:
+            self.mqtt_outage.fail("disconnected", msg)
 
     def reconnect(self, reason):
-        print(f"MQTT connection lost ({reason}), reconnecting")
+        self.connect_attempts += 1
+        attempt = f"attempt {self.connect_attempts}"
+        self.mqtt_outage.fail("lost", f"MQTT connection lost ({reason}), reconnecting, {attempt}")
         try:
             self.mqtt_client.reconnect()  # on_connect re-subscribes
         except Exception as e:
-            print(f"MQTT reconnect failed: {e}")
+            self.mqtt_outage.fail(f"reconnect {type(e).__name__}", f"MQTT reconnect failed: {e!r}, {attempt}")
             time.sleep(5)
 
     def mqtt_callback(self, client, userdata, message, *args, **kwargs):
         topic = message.topic
         payload = message.payload.decode()
-        print(f"Received MQTT message: {client=}, {userdata=}, {message=}, {topic=}, {payload=}")
+        log(f"Received MQTT message: {client=}, {userdata=}, {message=}, {topic=}, {payload=}")
         if topic == self.BIRTH_TOPIC and payload == "online":
             self.discovery_sent = False
 
@@ -83,9 +129,17 @@ class MetricsCollector:
         # paho reports a dead connection only through the return code, it does not raise.
         info = self.mqtt_client.publish(topic, message)
         if info.rc != mqtt.MQTT_ERR_SUCCESS:
-            print(f"Publish FAILED {topic}: {mqtt.error_string(info.rc)}")
+            self.publish_failures += 1
+            reason = f"{mqtt.error_string(info.rc)} ({self.publish_failures} failed publishes)"
+            # A state topic is logged on its own, not hidden behind a failed discovery message.
+            kind = "discovery" if topic.startswith("homeassistant/") else topic
+            self.publish_outage.fail(kind, f"Publish FAILED {topic}: {reason}")
             return False
-        print(f"Published {topic}:", message)
+        lasted = self.publish_outage.end()
+        if lasted:
+            log(f"Publishing works again after {lasted}, {self.publish_failures} publishes failed")
+            self.publish_failures = 0
+        log(f"Published {topic}:", message)
         return True
 
     def publish_payload(self, topic: str, payload: dict) -> bool:
@@ -119,8 +173,8 @@ class MetricsCollector:
                     "model": "Metrics Collector",
                 },
             }
-            self.publish_msg(discovery_topic, json.dumps(discovery_payload))
-            print(f"Published auto-discovery to {discovery_topic}: {discovery_payload}")
+            if self.publish_msg(discovery_topic, json.dumps(discovery_payload)):
+                log(f"Published auto-discovery to {discovery_topic}: {discovery_payload}")
 
         self.discovery_sent = True
 
@@ -136,12 +190,25 @@ class MetricsCollector:
             },
         )
 
+    def report_source(self, name: str, error: Optional[str] = None):
+        """Logs when a data source stops giving values and when it is back."""
+        outage = self.source_outages.setdefault(name, Outage(repeat=3600))
+        if error:
+            outage.fail("error", f"No value from {name}: {error}")
+            return
+        lasted = outage.end()
+        if lasted:
+            log(f"{name} works again after {lasted}")
+
     def read_temp(self, fname):
         if not os.path.exists(fname):
+            self.report_source(fname, "no such file")
             return None
         with open(fname, "r") as f:
             dt = f.read()
-            return float(dt.strip()) / 1000.0
+            value = float(dt.strip()) / 1000.0
+        self.report_source(fname)
+        return value
 
     def read_ssd_temp(self):
         try:
@@ -156,13 +223,13 @@ class MetricsCollector:
 
             stdout = result.stdout
             js = json.loads(stdout.strip())
-            return float(js["temperature"]) - 273.15 if "temperature" in js else None
-        except subprocess.TimeoutExpired:
-            pass
+            value = float(js["temperature"]) - 273.15 if "temperature" in js else None
+            self.report_source("SSD temperature", None if value is not None else "no temperature in the nvme output")
+            return value
+        except subprocess.TimeoutExpired as e:
+            self.report_source("SSD temperature", f"nvme did not finish in {e.timeout} s")
         except Exception as e:
-            if not self.err_ssd_shown:
-                print(f"Error reading SSD temperature: {e}")
-                self.err_ssd_shown = True
+            self.report_source("SSD temperature", repr(e))
         return None
 
     def compute_metrics(self):
@@ -176,27 +243,30 @@ class MetricsCollector:
 
             memory = psutil.virtual_memory()
             self.metrics.mem_percent = memory.percent
+            self.report_source("metrics collection")
 
         except Exception as e:
-            print(f"Error in metrics collection {e}")
+            self.report_source("metrics collection", f"{e!r}, unread values keep their last reading")
 
     def main_loop(self):
-        print(
-            f"Starting Metrics Collector, {self.mqtt_broker=}, {self.mqtt_port=}, {self.mqtt_topic_recv=}, {self.mqtt_topic_sub=}"
+        log(
+            f"Starting Metrics Collector, {self.mqtt_broker=}, {self.mqtt_port=}, {self.mqtt_topic_recv=}"
+            f", {self.mqtt_topic_sub=}, client_id={self.mqtt_topic_recv}, pid={os.getpid()}"
         )
         while True:
             try:
                 self.mqtt_client = self.create_mqtt_client()
-                print("MQTT client connected")
                 break
             except Exception as e:
-                print(f"Error in MQTT client {e}")
+                self.connect_attempts += 1
+                msg = f"MQTT connect to {self.mqtt_broker}:{self.mqtt_port} failed: {e!r}"
+                self.mqtt_outage.fail(type(e).__name__, f"{msg}, attempt {self.connect_attempts}, retrying every 60 s")
                 time.sleep(60)
 
         while True:
             self.compute_metrics()
             if self.publish():
-                print(f"Published metrics to {self.mqtt_broker}:{self.mqtt_port}: {self.metrics}")
+                log(f"Published metrics to {self.mqtt_broker}:{self.mqtt_port}: {self.metrics}")
             tstart = time.time()
             while time.time() - tstart < 60:
                 try:
@@ -205,8 +275,8 @@ class MetricsCollector:
                     if rc != mqtt.MQTT_ERR_SUCCESS:
                         self.reconnect(mqtt.error_string(rc))
                 except Exception as e:
-                    print(f"Error in MQTT loop {e}")
-                    self.reconnect(e)
+                    self.mqtt_outage.fail(f"loop {type(e).__name__}", f"Error in MQTT loop: {e!r}")
+                    self.reconnect(repr(e))
                 time.sleep(0.0001)  # Yield to allow other tasks to run
 
             # self.mqtt_client.loop(timeout=60.0)  # Process network events
@@ -215,4 +285,8 @@ class MetricsCollector:
 
 if __name__ == "__main__":
     worker = MetricsCollector()
-    worker.main_loop()
+    try:
+        worker.main_loop()
+    except Exception as e:
+        log(f"Metrics Collector crashed: {e!r}")
+        raise
