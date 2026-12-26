@@ -193,6 +193,24 @@ Before deploying (blocking):
    a board with the old flat files will not start. Only `isense_esp32_bed` has
    written install steps; `isense_esp32_test` uses the same layout.
 
+To investigate:
+
+- **`bed` drops out or gets stuck.** Seen on the old firmware, 2026-12-12 to 12-26: hundreds of gaps of about
+  3 minutes and several of 1-12 hours, while the Pi in the office had almost none. It did recover from the broker
+  restart on 12-25 within a minute, so WiFi or a hang is more likely than MQTT itself. Suspects in the old code:
+  `connect_wifi` waits forever for `isconnected()`, umqtt sockets have no timeout, and reconnects are limited to one
+  per 3 minutes. The new code retries both WiFi and MQTT with timeouts, but nothing restarts a hung board.
+  1. Flash the new version (`isense_esp32_bed/deploy.sh`), then compare the gaps over a few days.
+  2. Publish diagnostics: uptime, `machine.reset_cause()`, WiFi RSSI and status, free heap, reconnect counts.
+     They tell a reboot, a weak signal, a hang and a heap leak apart.
+  3. Test on the desk: turn the access point off and on, change its channel, block the board in UniFi.
+  4. If it still hangs: hardware watchdog (`machine.WDT`, longer than the slowest driver call) and
+     `machine.reset()` after about 10 minutes without a connection. Also check the power supply (ZH03B fan).
+- **SCD4x going silent.** The module now restarts it; find out why it happens. Office stopped on 2026-12-15, living
+  room on 12-13. Suspect: supply dips when the SPS30 fan starts or cleans itself.
+- **TVOC/eCO2 baseline is lost on every restart** (SGP30, CCS811), so readings start near 0/400 and need hours to
+  settle. Saving and restoring the baselines would avoid it.
+
 Branch housekeeping:
 
 5. Push `tech3` and merge it into `tech` once the checks above pass.
