@@ -8,6 +8,17 @@
 ```shell
 ```
 
+## MQTT
+- State: `$MQTT_TOPIC` (default `metrics/<hostname>`), every ~60 s.
+- Broker restarts: the main loop reconnects and re-subscribes. paho's `loop()` and `publish()` report a dead
+  connection only via their return codes, so both are checked; failures are logged as `Publish FAILED ...`.
+- Tests: `pytest tests/ph4_metrics_tests`.
+
 ## System install
+On the host: `sudo ./install.sh <instance>`, then `sudo systemctl restart ph4metrics`. Instances are in `4instances/`
+and set the MQTT broker and topic. From a workstation, `deploy.sh` does this over ssh, with a backup of the installed
+files in `/var/backups/` and a check that the state gets published:
 ```shell
+ph4_metrics/deploy.sh host1 rock5   # topic metrics/liv
+ph4_metrics/deploy.sh host2 mypi      # topic metrics/<hostname>
 ```

@@ -47,10 +47,30 @@ class MetricsCollector:
     def create_mqtt_client(self):
         client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION1, self.mqtt_topic_recv)
         client.on_message = self.mqtt_callback
+        client.on_connect = self.on_connect
+        client.on_disconnect = self.on_disconnect
         client.connect(self.mqtt_broker, self.mqtt_port, keepalive=60)
+        return client
+
+    def on_connect(self, client, userdata, flags, rc):
+        print(f"MQTT connected, {rc=}")
+        if rc != 0:
+            return
+        # Subscriptions do not survive a reconnect to a restarted broker, so (re)subscribe here.
         client.subscribe(self.mqtt_topic_sub)
         client.subscribe(self.BIRTH_TOPIC)
-        return client
+        self.discovery_sent = False
+
+    def on_disconnect(self, client, userdata, rc):
+        print(f"MQTT disconnected, {rc=}")
+
+    def reconnect(self, reason):
+        print(f"MQTT connection lost ({reason}), reconnecting")
+        try:
+            self.mqtt_client.reconnect()  # on_connect re-subscribes
+        except Exception as e:
+            print(f"MQTT reconnect failed: {e}")
+            time.sleep(5)
 
     def mqtt_callback(self, client, userdata, message, *args, **kwargs):
         topic = message.topic
@@ -59,13 +79,18 @@ class MetricsCollector:
         if topic == self.BIRTH_TOPIC and payload == "online":
             self.discovery_sent = False
 
-    def publish_msg(self, topic: str, message: str):
-        self.mqtt_client.publish(topic, message)
+    def publish_msg(self, topic: str, message: str) -> bool:
+        # paho reports a dead connection only through the return code, it does not raise.
+        info = self.mqtt_client.publish(topic, message)
+        if info.rc != mqtt.MQTT_ERR_SUCCESS:
+            print(f"Publish FAILED {topic}: {mqtt.error_string(info.rc)}")
+            return False
         print(f"Published {topic}:", message)
+        return True
 
-    def publish_payload(self, topic: str, payload: dict):
+    def publish_payload(self, topic: str, payload: dict) -> bool:
         self.send_auto_discovery(topic, payload)
-        self.publish_msg(topic, json.dumps(payload))
+        return self.publish_msg(topic, json.dumps(payload))
 
     def send_auto_discovery(self, topic: str, payload: dict):
         if self.discovery_sent:
@@ -99,8 +124,8 @@ class MetricsCollector:
 
         self.discovery_sent = True
 
-    def publish(self):
-        self.publish_payload(
+    def publish(self) -> bool:
+        return self.publish_payload(
             self.mqtt_topic_recv,
             {
                 "temp_zone0": self.metrics.temp_zone0,
@@ -170,15 +195,18 @@ class MetricsCollector:
 
         while True:
             self.compute_metrics()
-            self.publish()
-            print(f"Published metrics to {self.mqtt_broker}:{self.mqtt_port}: {self.metrics}")
+            if self.publish():
+                print(f"Published metrics to {self.mqtt_broker}:{self.mqtt_port}: {self.metrics}")
             tstart = time.time()
             while time.time() - tstart < 60:
                 try:
-                    self.mqtt_client.loop(timeout=1.0)  # Process network events
+                    # loop() reports a lost connection only through its return code
+                    rc = self.mqtt_client.loop(timeout=1.0)
+                    if rc != mqtt.MQTT_ERR_SUCCESS:
+                        self.reconnect(mqtt.error_string(rc))
                 except Exception as e:
                     print(f"Error in MQTT loop {e}")
-                    break
+                    self.reconnect(e)
                 time.sleep(0.0001)  # Yield to allow other tasks to run
 
             # self.mqtt_client.loop(timeout=60.0)  # Process network events
