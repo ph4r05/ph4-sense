@@ -194,6 +194,52 @@ def test_failure_isolation_and_async_retries(drivers):
     asyncio.run(run())
 
 
+def test_failed_sensor_is_connected_later(drivers):
+    app = app_with(["scd4x"])
+    app.reconnect_attempts = 1
+    module = sys.modules["ph4_sense.sensors.scd4x"]
+    factory = module.scd4x_factory
+    module.scd4x_factory = lambda *a, **kw: None
+    asyncio.run(app.aconnect_sensors())
+    asyncio.run(app.ameasure_once())
+    assert not app.modules[0].ready
+    module.scd4x_factory = factory
+    asyncio.run(app.ameasure_once())
+    assert not app.modules[0].ready, "must wait sensor_retry_ms"
+    app.last_sensor_retry_ms = ticks_add(ticks_ms(), -app.sensor_retry_ms)
+    asyncio.run(app.ameasure_once())
+    assert app.modules[0].ready and app.modules[0].scd40_co2 == 700
+
+
+def test_silent_scd4x_is_restarted_and_stale_reading_dropped(drivers):
+    app = app_with(["scd4x"])
+    driver = drivers.drivers["scd4x"]
+    calls = []
+    driver.reinit = lambda: calls.append("reinit")
+    driver.start_periodic_measurement = lambda: calls.append("start")
+    asyncio.run(app.aconnect_sensors())
+    asyncio.run(app.ameasure_once())
+    sensor = app.modules[0]
+    assert sensor.scd40_co2 == 700 and calls == ["start"]
+
+    driver.data_ready = False  # idle sensor: no data and no error
+    asyncio.run(app.ameasure_once())
+    assert sensor.scd40_co2 == 700 and calls == ["start"], "a short pause is normal"
+
+    sensor.last_data_ms = ticks_add(ticks_ms(), -sensor.STALE_MS)
+    asyncio.run(app.ameasure_once())
+    assert calls == ["start", "reinit", "start"]
+    assert sensor.scd40_co2 is None
+    sensor.last_publish_ms = ticks_add(ticks_ms(), -61_000)
+    assert not app._publish_due(sensor)
+    asyncio.run(app.ameasure_once())
+    assert calls == ["start", "reinit", "start"], "one restart per STALE_MS"
+
+    driver.data_ready = True
+    asyncio.run(app.ameasure_once())
+    assert sensor.scd40_co2 == 700 and app._publish_due(sensor)
+
+
 def test_measurement_exception_does_not_skip_other_sensors(drivers):
     app = app_with(["aht21", "scd4x"])
     asyncio.run(app.aconnect_sensors())

@@ -58,6 +58,8 @@ class Sensei:
         self.modules = []
         self.reconnect_attempts = 40
         self.reconnect_timeout = 500
+        self.sensor_retry_ms = 60000
+        self.last_sensor_retry_ms = ticks_ms()
         self.measure_attempts = 5
         self.measure_timeout = 150
         self.measure_loop_ms = 2000
@@ -223,6 +225,21 @@ class Sensei:
                         await asleep_ms(self.reconnect_timeout)
             # One absent sensor must not prevent the others from starting.
             await asleep_ms(0)
+        self.last_sensor_retry_ms = ticks_ms()
+
+    def retry_sensors(self):
+        """Sensors that failed at startup get one more connection attempt per sensor_retry_ms."""
+        if ticks_diff(ticks_ms(), self.last_sensor_retry_ms) < self.sensor_retry_ms:
+            return
+        for sensor in self.modules:
+            if sensor.ready:
+                continue
+            try:
+                self._connect_sensor(sensor)
+                self.print("Sensor connected on retry:", sensor.name)
+            except Exception as exc:
+                self.print("Sensor connection failed:", sensor.name, exc)
+        self.last_sensor_retry_ms = ticks_ms()
 
     def get_temp_humd(self):
         scd = self.get_sensor("scd4x")
@@ -264,6 +281,7 @@ class Sensei:
     async def ameasure_once(self):
         from ph4_sense.async_support import sleep_ms as asleep_ms
 
+        self.retry_sensors()
         for sensor in self.modules:
             self._measure_sensor(sensor)
             await asleep_ms(0)

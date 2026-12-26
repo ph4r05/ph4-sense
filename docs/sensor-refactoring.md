@@ -167,6 +167,13 @@ also checked with `mpy-cross` v1.24.1: 49 files including the heap probe.
 These are host and compilation checks, not a Raspberry Pi/ESP32 hardware or
 broker deployment test. The heap probe and reconnect soak remain hardware checks.
 
+## Sensor recovery
+
+- A sensor that fails to connect at startup gets one more attempt every `sensor_retry_ms` (60 s).
+- The SCD4x sometimes acknowledges the start command but never measures, or drops to idle later. It reports
+  "no data" without an error. After 60 s without a reading the module discards the cached values, so stale data is
+  not published, and re-initializes the sensor; it repeats this every 60 s until readings return.
+
 ## Remaining work
 
 Before deploying (blocking):
