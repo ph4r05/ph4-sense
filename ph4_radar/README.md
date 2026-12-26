@@ -1,6 +1,6 @@
 # ph4_radar
 
-Digest daemon for the Apollo R_PRO-1 mmWave sensor in the study. Design: [../apollo/radar-daemon.md](../apollo/radar-daemon.md).
+Digest daemon for the Apollo R_PRO-1 mmWave sensor. Design: [../apollo/radar-daemon.md](../apollo/radar-daemon.md).
 Same idea as `ph4_bark`: sample continuously, publish only digests, so HA's database doesn't flood.
 
 ## Status
@@ -19,11 +19,11 @@ Same idea as `ph4_bark`: sample continuously, publish only digests, so HA's data
 ## Usage
 ```bash
 pip install -e ph4_radar            # or: python -m ph4_radar ... from inside ph4_radar/
-ph4-radar live --duration 120 --record study-$(date +%F-%H%M).jsonl   # record a session
+ph4-radar live --duration 120 --record session-$(date +%F-%H%M).jsonl   # record a session
 ph4-radar live --frames                                              # print frames with targets (JSON lines)
-ph4-radar replay study-....jsonl [--frames]                          # offline: same assembler + stats
+ph4-radar replay session-....jsonl [--frames]                          # offline: same assembler + stats
 ```
-Config from env, `/etc/ph4radar.env` or `./.env` (never hardcoded): `APOLLO_HOST` (default 192.0.2.20),
+Config from env, `/etc/ph4radar.env` or `./.env` (never hardcoded): `APOLLO_HOST` (required, or `--host`),
 `ESPHOME_PORT` (6053), `ESPHOME_API_KEY` (optional).
 
 Recording format (JSONL, one state update per line): `{"t": unix_ts, "id": object_id, "v": value}`.

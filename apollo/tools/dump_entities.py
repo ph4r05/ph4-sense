@@ -22,11 +22,13 @@ def load_dotenv(path=".env"):
 def main():
     load_dotenv()
     ap = argparse.ArgumentParser()
-    ap.add_argument("host", nargs="?", default=os.environ.get("APOLLO_HOST", "192.0.2.20"))
+    ap.add_argument("host", nargs="?", default=os.environ.get("APOLLO_HOST"))
     ap.add_argument("--seconds", type=float, default=12)
     ap.add_argument("--json")
     ap.add_argument("--md")
     a = ap.parse_args()
+    if not a.host:
+        ap.error("no host: pass it or set APOLLO_HOST")
 
     req = urllib.request.Request(f"http://{a.host}/events")
     user, pw = os.environ.get("APOLLO_WEB_USER"), os.environ.get("APOLLO_WEB_PASSWORD")

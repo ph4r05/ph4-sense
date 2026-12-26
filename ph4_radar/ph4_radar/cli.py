@@ -74,7 +74,9 @@ RECORD_SKIP = frozenset({"ip_address", "mac_address", "ssid", "bssid", "ld2412_b
 async def cmd_live(a) -> None:
     from .collector import run_collector
 
-    host = a.host or os.environ.get("APOLLO_HOST", "192.0.2.20")
+    host = a.host or os.environ.get("APOLLO_HOST")
+    if not host:
+        raise SystemExit("no sensor address: set APOLLO_HOST or use --host")
     port = int(os.environ.get("ESPHOME_PORT", "6053"))
     psk = os.environ.get("ESPHOME_API_KEY") or None
     asm, stats = FrameAssembler(), Stats()

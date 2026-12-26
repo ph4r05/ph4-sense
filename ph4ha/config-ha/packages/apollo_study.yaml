@@ -1,4 +1,4 @@
-# Apollo R_PRO-1 in the Study. Plan: ph4-sense/apollo/PLAN.md
+# Apollo R_PRO-1 in a study. Replace xxxxxx with the suffix of your device. Guide: apollo/README.md
 # Requires these entities ENABLED in HA (ESPHome integration disables them by default):
 #   sensor.apollo_r_pro_1_xxxxxx_scd40_temperature
 #   sensor.apollo_r_pro_1_xxxxxx_scd40_humidity

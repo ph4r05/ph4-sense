@@ -6,10 +6,10 @@ its recorder see a handful of low-rate sensors instead of ~20 updates/s of raw
 target coordinates.
 
 ```
-R_PRO-1 ──native API (aioesphomeapi, push)──► ph4_radar on rock5
+R_PRO-1 ──native API (aioesphomeapi, push)──► ph4_radar on the HA host
    │                                            ├─ frame assembler (latest-state, 4 Hz tick)
    │                                            ├─ tracker / zone engine / stats windows
-   │                                            ├─► MQTT  ph4radar/study/{state,digest,event} ──► HA (auto-discovery)
+   │                                            ├─► MQTT  ph4radar/<room>/{state,digest,event} ──► HA (auto-discovery)
    │                                            └─► Influx 1.8 `radar_raw` (14 d retention, optional) ──► Grafana heatmaps
    └──native API──► HA ESPHome integration (keeps config/buttons/env sensors; raw target entities DISABLED in HA)
 ```
@@ -20,7 +20,7 @@ R_PRO-1 ──native API (aioesphomeapi, push)──► ph4_radar on rock5
   Encryption key from `/etc/ph4radar.env` (`ESPHOME_API_KEY`), never in code.
 - Alternative with no deps: `/events` SSE as in `tools/dump_entities.py` (needs web_server, which we want locked down → second choice).
 - Rate limit: the Apollo firmware pushes each target attribute at ~1 Hz (device-side throttle). That is enough for
-  occupancy, dwell and zones. Smooth tracks/heatmaps need a firmware overlay with a lower `ld2450` throttle (~200 ms), see PLAN §5.
+  occupancy, dwell and zones. Smooth tracks/heatmaps need a firmware overlay with a lower `ld2450` throttle (~200 ms), see [README.md](README.md).
 
 ## Frame assembly
 ESPHome pushes per-entity updates, not frames. Keep a latest-value table per target
@@ -42,10 +42,10 @@ dropped when its coordinates go NA or stop updating for > 2 s.
 ## Outputs (MQTT, JSON, HA discovery like ph4_bark)
 | Topic | When | Fields |
 |---|---|---|
-| `ph4radar/study/state` | on change (debounced, max 1/s), retained | `occupied`, `people_count` (median of last 3 s), `zone_<name>` occupied flags |
-| `ph4radar/study/event` | immediately, not retained | `entry`, `exit`, `presence_start`, `presence_end`, `ghost_suspected` (for alarms) |
-| `ph4radar/study/digest` | every 60 s | `count_max/mean`, `occupied_s`, `nearest_mm_min/mean`, `speed_mean/max`, `moving_s`, `path_m`, `tracks_started`, `entries`, `exits`, `zone_<name>_dwell_s`, `ld2412_agree_ratio`, `frames`, `gaps`, `last_frame_age_s` |
-| `ph4radar/study/status` | LWT | `online` / `offline` |
+| `ph4radar/<room>/state` | on change (debounced, max 1/s), retained | `occupied`, `people_count` (median of last 3 s), `zone_<name>` occupied flags |
+| `ph4radar/<room>/event` | immediately, not retained | `entry`, `exit`, `presence_start`, `presence_end`, `ghost_suspected` (for alarms) |
+| `ph4radar/<room>/digest` | every 60 s | `count_max/mean`, `occupied_s`, `nearest_mm_min/mean`, `speed_mean/max`, `moving_s`, `path_m`, `tracks_started`, `entries`, `exits`, `zone_<name>_dwell_s`, `ld2412_agree_ratio`, `frames`, `gaps`, `last_frame_age_s` |
+| `ph4radar/<room>/status` | LWT | `online` / `offline` |
 
 Recorder: keep `state` + `digest` sensors (≈ 1/min). `event` → HA event entities / device triggers.
 
