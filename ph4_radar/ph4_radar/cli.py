@@ -152,7 +152,7 @@ async def cmd_run(a) -> None:
     room = str(cfg.get("room", "room"))
     tick = float(cfg.get("tick_s", 0.25))
     state_every = float(cfg.get("state_every_s", 300))
-    silent_after = float(cfg.get("silent_after_s", 30))
+    silent_after = float(cfg.get("silent_after_s", 180))
     host = device_host(a, cfg)
     port = int(os.environ.get("ESPHOME_PORT", "6053"))
     psk = check_noise_psk(os.environ.get("ESPHOME_API_KEY"))

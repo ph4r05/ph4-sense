@@ -82,6 +82,24 @@ def test_pipeline_digest_window():
     assert p.silent_for(1125.0) > 60
 
 
+def test_empty_room_is_not_a_silent_sensor():
+    """The radar sends nothing in an empty room; uptime every 60 s must keep the sensor alive until the exit."""
+    p = Pipeline(OccupancyConfig.from_dict(CFG), digest_s=60)
+    occupied_at, silent_max, digests = {}, 0.0, 0
+    for t in ticks(1000, 1600):
+        if t % 60 == 0:
+            p.update("uptime", t, t)
+        if t < 1060:
+            for k, v in (("x", -350), ("y", 750), ("distance", 830), ("speed", 0)):
+                p.update(f"ld2450_target-1_{k}", v, t)
+        r = p.tick(t)
+        occupied_at[t] = r.state.occupied
+        digests += bool(r.digest)
+        silent_max = max(silent_max, p.silent_for(t) or 0.0)
+    assert occupied_at[1050.0] and not occupied_at[1130.0]
+    assert digests == 9 and silent_max < 61  # the daemon's default limit is 180 s
+
+
 def test_digest_sensors_force_update():
     mqtt = pytest.importorskip("paho.mqtt.client")
     if not hasattr(mqtt, "CallbackAPIVersion"):

@@ -3,7 +3,7 @@
 Topics (room = config `room`):
   ph4radar/<room>/state   retained, on change and every `state_every_s`: occupied, people_count, zone_<z>, nearest_mm
   ph4radar/<room>/digest  every digest window (60 s): see digest.py
-  ph4radar/<room>/status  online / offline. Last will = offline; also offline while the radar is silent.
+  ph4radar/<room>/status  online / offline. Last will = offline; also offline while the sensor sends nothing at all.
 Discovery is retained, sent on every (re)connect and again 3 s after HA's birth message on homeassistant/status.
 paho runs its network loop in a thread and reconnects by itself.
 """
@@ -49,7 +49,7 @@ class Publisher:
         self.client.on_disconnect = self._on_disconnect
         self.client.on_message = self._on_message
         self.connected = False
-        self.available = True  # radar alive; the daemon sets it
+        self.available = True  # sensor alive; the daemon sets it
         self.discovery_due: Optional[float] = None
         self.last_state: Optional[dict] = None
         self.lock = threading.Lock()
@@ -98,7 +98,7 @@ class Publisher:
     def set_available(self, available: bool) -> None:
         if available != self.available:
             self.available = available
-            log.warning("radar %s", "back, online" if available else "silent, publishing offline")
+            log.warning("sensor %s", "back, online" if available else "silent, publishing offline")
             self.client.publish(self.t_status, "online" if available else "offline", retain=True)
 
     def publish_state(self, state: dict) -> None:

@@ -24,11 +24,13 @@ class Pipeline:
         self.digest: Optional[Digest] = None
         self.prev_key = None
         self.prev_ts: Optional[float] = None
-        self.last_update: Optional[float] = None  # last radar entity update (to spot a silent sensor)
+        self.last_update: Optional[float] = None  # last update of any entity (to spot a dead sensor)
 
     def update(self, object_id: str, value, ts: float) -> None:
-        if self.asm.update(object_id, value, ts):
-            self.last_update = ts
+        # Any entity counts, not only the radar ones: ESPHome sends a value when it changes, so the radar is
+        # silent in an empty room. The periodic sensors (uptime, light, ...) show that the device is alive.
+        self.last_update = ts
+        self.asm.update(object_id, value, ts)
 
     def tick(self, now: float) -> TickResult:
         f = self.asm.frame(now)

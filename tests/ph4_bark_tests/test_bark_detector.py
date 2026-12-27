@@ -112,7 +112,9 @@ def test_bot_is_optional(monkeypatch):
 
 
 def test_bot_sends_unless_muted(monkeypatch):
-    pytest.importorskip("ph4monitlib.tbot")
+    tbot = pytest.importorskip("ph4monitlib.tbot")
+    if not hasattr(tbot.TelegramBot, "start_with_retry"):
+        pytest.skip("ph4_bark needs a newer ph4monitlib (TelegramBot.start_with_retry)")
     monkeypatch.setenv("BOT_APIKEY", "1:test")
     monkeypatch.setenv("BOT_USER_IDS", "11, 12")
     monkeypatch.setenv("BOT_CHAT_IDS", "11")

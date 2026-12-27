@@ -10,7 +10,7 @@ Same idea as `ph4_bark`: sample continuously, publish only digests, so HA's data
 - **Milestones 2-3 (2026-12-26, running on the home server since then):** `ph4-radar run`: room box (drops targets outside the room, the radar sees
   through windows), 1 s persistence filter (drops single-reading reflections), zones, fused occupancy (LD2450 targets,
   held by LD2412 presence, exit delay), people count (3 s median), 60 s digests, MQTT with HA discovery,
-  availability (offline when the radar is silent), systemd service, deploy script.
+  availability (offline when the sensor is silent), systemd service, deploy script.
   Checked against the 2026-12 test recordings: no false occupancy (empty room, dog, person behind the door,
   movement outside the window), entry in ~1 s, exit = last presence + exit delay.
 - Next: tracker / entries / exits / events (4), raw frames to Influx (5).
@@ -29,7 +29,7 @@ The LD2450 moving/still split is not used: it flaps about once a second for a pe
 |---|---|---|
 | `ph4radar/<room>/state` | on change, at least every `state_every_s`, retained | `occupied`, `people_count`, `zone_<z>`, `nearest_mm` |
 | `ph4radar/<room>/digest` | every `digest_s` (60 s) | `count_max/mean`, `occupied_s`, `moving_s`, `nearest_mm_min/mean`, `speed_mean/max` (mm/s), `path_m`, `ld2412_agree`, `outside_s`, `zone_<z>_dwell_s`, `frames`, `window_s` |
-| `ph4radar/<room>/status` | LWT, and offline while no radar update for `silent_after_s` | `online` / `offline` |
+| `ph4radar/<room>/status` | LWT, and offline while the sensor sends nothing for `silent_after_s` (an empty room is not silent: uptime comes every 60 s) | `online` / `offline` |
 
 HA discovery (retained, re-sent on reconnect and 3 s after `homeassistant/status` = online) creates the device
 "Radar <room>": `binary_sensor.radar_<room>_occupied`, `sensor.radar_<room>_people`,
