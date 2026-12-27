@@ -18,7 +18,7 @@ def noise(seconds=5.0, level=1e-3):
     return np.random.default_rng(1).normal(0, level, int(seconds * SR))
 
 
-def tone(audio, at, duration=0.12, base=800, amplitude=0.3):
+def tone(audio, at, duration=0.12, base=800, amplitude=0.9):
     """Adds a bark-like sound: harmonics with a fast attack and a decay"""
     t = np.arange(int(duration * 2 * SR)) / SR
     wave = sum(np.sin(2 * np.pi * base * k * t) / k**2 for k in (1, 2, 3))
@@ -52,8 +52,9 @@ def test_counts_single_barks():
         tone(noise(), 1, base=5000),  # squeak
         tone(noise(), 1, duration=1.5),  # long tone
         tone(noise(), 1, amplitude=0.001),  # too quiet
+        tone(noise(), 1, amplitude=0.4),  # shape of a bark, level of the loudest false alarm at home
     ],
-    ids=["noise", "digital silence", "low", "high", "long", "quiet"],
+    ids=["noise", "digital silence", "low", "high", "long", "quiet", "indoor"],
 )
 def test_ignores_other_sounds(audio):
     assert run(audio) == []

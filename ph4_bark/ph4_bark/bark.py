@@ -74,7 +74,7 @@ class BarkDetector:
     """Finds single barks: short, loud peaks with most of the energy in the bark band.
 
     The one-minute averages published for HA cannot show this, a 0.15 s bark is only 0.25 % of the averaged time.
-    The defaults were measured on the ESC-50 recordings, see README.
+    The level is what separates a bark from other sounds, it depends on the microphone. See README, Calibration.
     """
 
     REFERENCE = (100, 11000)  # Hz, the band energy is compared to this range
@@ -82,7 +82,7 @@ class BarkDetector:
     PROMINENCE = 10  # dB, a dip between two barks
     MIN_DISTANCE = 0.09  # s
 
-    def __init__(self, band=(500, 2000), snr=15.0, min_level=-50.0, share=0.85, min_duration=0.05, max_duration=0.3):
+    def __init__(self, band=(500, 2000), snr=15.0, min_level=-10.0, share=0.75, min_duration=0.05, max_duration=0.5):
         self.band = band  # Hz
         self.snr = snr  # dB above the background
         self.min_level = min_level  # dB, quieter sounds are ignored
@@ -99,8 +99,8 @@ class BarkDetector:
         return cls(
             band=(float(low), float(high)),
             snr=float(os.getenv("BARK_SNR_DB", "15")),
-            min_level=float(os.getenv("BARK_MIN_DB", "-50")),
-            share=float(os.getenv("BARK_SHARE", "0.85")),
+            min_level=float(os.getenv("BARK_MIN_DB", "-10")),
+            share=float(os.getenv("BARK_SHARE", "0.75")),
         )
 
     def process(self, frequencies, power, hop: float, clock: float = 0.0) -> List[BarkEvent]:

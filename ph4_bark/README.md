@@ -12,17 +12,34 @@
 The averages above cover a whole minute and a bark lasts about 0.15 s, so they hardly move. `BarkDetector` works on each
 12 ms frame instead. A bark is a peak which
 
-- is 15 dB above the background (`BARK_SNR_DB`) and louder than `BARK_MIN_DB` (-50 dB, 0 dB = full scale),
-- stays within 10 dB of its maximum for 0.05-0.3 s,
-- has 85 % of its energy (`BARK_SHARE`) in `BARK_BAND`, default `500-2000` Hz. That is Fband 2 + Fband 3.
+- is louder than `BARK_MIN_DB` (-10 dB, 0 dB = full scale) and 15 dB above the background (`BARK_SNR_DB`),
+- stays within 10 dB of its maximum for 0.05-0.5 s,
+- has 75 % of its energy (`BARK_SHARE`) in `BARK_BAND`, default `500-2000` Hz. That is Fband 2 + Fband 3.
 
 Three barks in 30 s start an episode (`BARK_ALERT_COUNT`, `BARK_ALERT_WINDOW`), 2 minutes of silence end it
-(`BARK_ALERT_QUIET`). Each bark is logged with its level, use that to set `BARK_MIN_DB` for your microphone and room:
-it is the best protection against speech and TV. All of these are optional variables in `ph4bark.env`.
+(`BARK_ALERT_QUIET`). All of these are optional variables in `ph4bark.env`.
 
-The band and the limits were chosen on [ESC-50](https://github.com/karolpiczak/ESC-50) (40 clips with dogs of unknown size,
-840 clips of other household sounds, 5 s each) plus some speech. The remaining false alarms are laughing, crying babies,
-sirens, and splashing water.
+The level does most of the work. Measured with a 6 kg schnauzer in the same room as the microphone: 13 barks at -2 to -9 dB,
+0.13-0.44 s long, 79-98 % of the energy in the band. In an evening without barking, other sounds at home reached -13 dB
+with the same short shape, so the shape alone cannot reject them. A bark from another room is quieter and can be missed.
+The band was chosen on [ESC-50](https://github.com/karolpiczak/ESC-50) (40 clips with dogs of unknown size, 840 clips of other
+household sounds), those clips say nothing about the level.
+
+### Calibration
+`record.py` records what the detector hears: a few real barks (ring the doorbell) and the sounds which cause false alarms.
+The service has to be stopped meanwhile, both use the microphone. Copy the script to the host and run there:
+```shell
+scp ph4_bark/record.py <host>:/tmp/ && ssh -t <host>
+bash -c 'trap : INT; sudo systemctl stop ph4bark; sudo -u ph4bark python3.13 /tmp/record.py; sudo systemctl start ph4bark; systemctl is-active ph4bark'
+```
+Ctrl+C ends the recording and the service starts again. Set `BARK_MIN_DB` between the loudest false alarm (each bark is logged
+with its level) and the quietest real bark. Recordings contain voices, do not commit them.
+
+`replay.py` runs the detector on a recording and compares limits. It needs the dependencies of the daemon.
+```shell
+python3 ph4_bark/replay.py recording.wav --barks 0:43-1:07 --min-db -50 -30 -20 -10 -5
+```
+`bark_peak` in HA is the loudest moment of each minute. Look at a whole evening, a quiet hour gives a limit which is too low.
 
 ## Telegram
 Optional, uses the bot from `ph4-monitlib` as upsMonit and connmon do. Commands: `/status`, `/log`, `/mute_tel 2h`,
