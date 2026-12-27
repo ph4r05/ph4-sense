@@ -7,6 +7,7 @@
 - MFCCs
 
 - Single barks: count per minute, loudest moment and background level
+- Barking now (on/off) and seconds of howling per minute
 
 ## Bark detection
 The averages above cover a whole minute and a bark lasts about 0.15 s, so they hardly move. `BarkDetector` works on each
@@ -24,6 +25,23 @@ The level does most of the work. Measured with a 6 kg schnauzer in the same room
 with the same short shape, so the shape alone cannot reject them. A bark from another room is quieter and can be missed.
 The band was chosen on [ESC-50](https://github.com/karolpiczak/ESC-50) (40 clips with dogs of unknown size, 840 clips of other
 household sounds), those clips say nothing about the level.
+
+### Howling
+A howl is too long to count as a bark, `HowlDetector` looks for it: one tone (350-1800 Hz with harmonics, at least half of
+the energy) for 1 s or more (`BARK_HOWL_MIN_S`), whose pitch moves smoothly and by 5 % or more in total, louder than
+`BARK_HOWL_MIN_DB` (-30 dB). It is experimental: howls are published, logged and listed in `/status`, but send no alert.
+
+There is no recording of a howl from a real installation yet. Tested on recordings from Wikimedia Commons and ESC-50:
+
+| Recording | Found as howls |
+|---|---|
+| Wolves, jackals, New Guinea singing dogs (185 s) | 20-24 howls, 55-62 s |
+| One pet dog with short, broken howls (6 s) | none |
+| 7 minutes at home with barks and voices | none |
+| Two songs (464 s) | 3 |
+| ESC-50, clips with a howl out of 40 | siren 20, rooster 6, crying baby 6, wind 3, cow 2, vacuum cleaner 1, cat 1, 17 other classes 0 |
+
+So a siren in the street, a crying baby or singing on TV can look like a howl.
 
 ### Calibration
 `record.py` records what the detector hears: a few real barks (ring the doorbell) and the sounds which cause false alarms.
@@ -61,8 +79,10 @@ BOT_CHAT_IDS=<chat id, the same number for a private chat>
 ## MQTT / Home Assistant
 
 - State: `$MQTT_TOPIC` (default `bark/<hostname>`), JSON with the aggregated metrics, every ~60 s.
+- Barking now: `$MQTT_TOPIC/barking` = `ON` / `OFF` (retained), at once when an episode starts and ends. In HA a binary sensor
+  `Barking`, good for automations. Howling does not switch it on.
 - Availability: `$MQTT_TOPIC/status` = `online` / `offline` (retained; `offline` is the MQTT last will).
-- Discovery: `homeassistant/sensor/<id>/config`, **retained**, with `availability_topic`.
+- Discovery: `homeassistant/sensor/<id>/config` and `homeassistant/binary_sensor/<id>/config`, **retained**, with `availability_topic`.
 - Re-discovery: sent on every (re)connect to the broker, and `REDISCOVERY_DELAY` (3 s) after HA's birth
   message (`homeassistant/status` = `online`), followed by the last state so HA doesn't wait for the next window.
 - Broker restarts: the main loop reconnects; subscriptions are re-made in `on_connect`.

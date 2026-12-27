@@ -136,6 +136,84 @@ class BarkDetector:
         return events
 
 
+class HowlEvent(NamedTuple):
+    time: float  # audio clock of the start, seconds
+    duration: float  # s
+    pitch: float  # Hz, median
+    level: float  # dB, the loudest moment, relative to full scale
+
+
+class HowlDetector:
+    """Finds howls: one steady tone with harmonics, at least a second long, whose pitch glides.
+
+    BarkDetector rejects them on purpose, they are too long. Here the shape does the work, not the level: speech changes
+    its pitch and breaks up sooner, a beep or a humming motor does not move at all. Sirens and long sung notes still pass.
+    A howl can be longer than a chunk, so the open one is kept between the calls. See README, Howling.
+    """
+
+    REFERENCE = (100, 11000)  # Hz, the energy of the tone is compared to this range
+    PITCH = (350, 1800)  # Hz, a small dog
+    SHARE = 0.5  # part of the energy in the tone and its 2nd and 3rd harmonic
+    MAX_JUMP = 0.12  # relative change of the pitch between two frames
+    MAX_GAP = 0.12  # s without the tone inside one howl
+    COVERAGE = 0.85  # part of the frames which have the tone
+    MIN_GLIDE = 0.05  # relative range of the pitch in the whole howl
+
+    def __init__(self, min_level=-30.0, min_duration=1.0):
+        self.min_level = min_level  # dB
+        self.min_duration = min_duration  # s
+        self.frames: list = []  # (time, log of the pitch, level) of the open tone
+
+    @classmethod
+    def from_env(cls) -> "HowlDetector":
+        return cls(
+            min_level=float(os.getenv("BARK_HOWL_MIN_DB", "-30")),
+            min_duration=float(os.getenv("BARK_HOWL_MIN_S", "1")),
+        )
+
+    def process(self, frequencies, power, hop: float, clock: float = 0.0) -> List[HowlEvent]:
+        """The same arguments as BarkDetector.process(). A howl is returned when it has ended."""
+        columns = np.arange(power.shape[1])
+        candidates = np.where((frequencies >= self.PITCH[0]) & (frequencies < self.PITCH[1]))[0]
+        peak = candidates[0] + power[candidates].argmax(axis=0)
+        total = power[(frequencies >= self.REFERENCE[0]) & (frequencies < self.REFERENCE[1])].sum(axis=0) + 1e-15
+        tone = sum(
+            power[np.minimum(harmonic * peak + i, len(frequencies) - 1), columns]
+            for harmonic in (1, 2, 3)
+            for i in (-1, 0, 1)
+        )
+        level = 10 * np.log10(total)
+
+        # The pitch between two frequency bins: top of a parabola through the peak and its neighbors
+        below, top, over = (np.log(power[peak + i, columns] + 1e-15) for i in (-1, 0, 1))
+        curve = below - 2 * top + over
+        shift = np.where(curve < 0, (below - over) / (2 * np.minimum(curve, -1e-12)), 0)
+        pitch = np.log((peak + np.clip(shift, -0.5, 0.5)) * frequencies[1])
+
+        events = []
+        for i in np.where((tone / total >= self.SHARE) & (level >= self.min_level))[0]:
+            at = clock + float(i) * hop
+            if self.frames:
+                last_at, last_pitch, _ = self.frames[-1]
+                steps = max(1.0, (at - last_at) / hop / 2)
+                if at - last_at > self.MAX_GAP or abs(pitch[i] - last_pitch) > self.MAX_JUMP * steps:
+                    events += self.close(hop)
+            self.frames.append((at, float(pitch[i]), float(level[i])))
+        if self.frames and clock + len(columns) * hop - self.frames[-1][0] > self.MAX_GAP:
+            events += self.close(hop)
+        return events
+
+    def close(self, hop: float) -> List[HowlEvent]:
+        frames, self.frames = self.frames, []
+        duration = frames[-1][0] - frames[0][0] + hop
+        if duration < self.min_duration or len(frames) * hop < self.COVERAGE * duration:
+            return []
+        low, middle, high = np.percentile([f[1] for f in frames], [5, 50, 95])
+        if high - low < self.MIN_GLIDE:
+            return []
+        return [HowlEvent(frames[0][0], duration, float(np.exp(middle)), max(f[2] for f in frames))]
+
+
 def nice_duration(seconds: float) -> str:
     """5 s, 2 min 10 s, 1 h 5 min"""
     minutes, sec = divmod(max(0, round(seconds)), 60)
@@ -367,6 +445,7 @@ class Bark:
         self.mqtt_topic_recv = self.build_mqtt_topic()
         self.mqtt_topic_sub = self.mqtt_topic_recv + "/sub"
         self.mqtt_topic_avail = self.mqtt_topic_recv + "/status"
+        self.mqtt_topic_barking = self.mqtt_topic_recv + "/barking"
 
         # Parameters
         self.sampling_rate = 44100  # 22050  # Hz
@@ -396,10 +475,14 @@ class Bark:
         self.started_at = 0.0  # monotonic, start of the audio threads
 
         self.detector = BarkDetector.from_env()
+        self.howl_detector = HowlDetector.from_env()
         self.alert = BarkAlert.from_env()
         self.bot: Optional[BarkBot] = None
         self.audio_clock = 0.0  # seconds of the processed audio
         self.last_events: deque = deque(maxlen=5)  # (wall time, bark)
+        self.last_howls: deque = deque(maxlen=5)  # (wall time, howl)
+        self.howl_seconds = 0.0  # howls which ended in the current minute
+        self.published_barking: Optional[bool] = None  # None: has to be published
 
     @classmethod
     def build_mqtt_topic(cls) -> str:
@@ -431,6 +514,7 @@ class Bark:
         client.subscribe(self.mqtt_topic_sub)
         client.subscribe(self.BIRTH_TOPIC)
         client.publish(self.mqtt_topic_avail, "online", retain=True)
+        self.published_barking = None
         self.schedule_discovery(0)
 
     def on_disconnect(self, client, userdata, rc):
@@ -459,6 +543,14 @@ class Bark:
         self.send_auto_discovery(self.mqtt_topic_recv)
         if self.last_payload is not None:
             self.publish_msg(self.mqtt_topic_recv, json.dumps(self.last_payload))
+
+    def maybe_publish_barking(self):
+        """ON from the start of an episode to its end, at once and not with the metrics every minute."""
+        barking = bool(self.alert.episode)
+        if barking != self.published_barking:
+            # Retained: HA gets it after its restart too
+            if self.publish_msg(self.mqtt_topic_barking, "ON" if barking else "OFF", retain=True):
+                self.published_barking = barking
 
     def reconnect(self, reason):
         self.connect_attempts += 1
@@ -501,6 +593,7 @@ class Bark:
                 ("Count", "bark_count"),
                 ("Peak", "bark_peak"),
                 ("Background", "bark_background"),
+                ("Howling", "howl_seconds"),
             ]
             + [(f"MFCC {i}", f"mfccs[{i}]") for i in range(0, 13)]
             + [(f"MelB {i}", f"mel_band_energies[{i}]") for i in range(0, 6)]
@@ -508,10 +601,16 @@ class Bark:
         )
 
         suffix = f" {get_hostname()}" if self.add_host_suffix else ""
+        device = {
+            "identifiers": [get_hostname()],
+            "name": get_hostname(),
+            "manufacturer": "PH4",
+            "model": "Bark",
+        }
         for key, value in desc:
             unique_id = f"{self.topic_normalize(topic)}_{self.topic_normalize(key)}"
             discovery_topic = f"homeassistant/sensor/{unique_id}/config"
-            unit = "barks" if value == "bark_count" else "db"
+            unit = {"bark_count": "barks", "howl_seconds": "s"}.get(value, "db")
 
             discovery_payload = {
                 "name": f"Bark {key}{suffix}",
@@ -521,15 +620,21 @@ class Bark:
                 "json_attributes_topic": topic,
                 "availability_topic": self.mqtt_topic_avail,
                 "unique_id": unique_id,
-                "device": {
-                    "identifiers": [get_hostname()],
-                    "name": get_hostname(),
-                    "manufacturer": "PH4",
-                    "model": "Bark",
-                },
+                "device": device,
             }
             # Retained, so HA also picks the entities up after a restart even if the birth message is missed.
             self.publish_msg(discovery_topic, json.dumps(discovery_payload), retain=True)
+
+        unique_id = f"{self.topic_normalize(topic)}_barking"
+        barking_payload = {
+            "name": f"Barking{suffix}",
+            "state_topic": self.mqtt_topic_barking,
+            "device_class": "sound",
+            "availability_topic": self.mqtt_topic_avail,
+            "unique_id": unique_id,
+            "device": device,
+        }
+        self.publish_msg(f"homeassistant/binary_sensor/{unique_id}/config", json.dumps(barking_payload), retain=True)
 
     def publish(self, metrics):
         # Convert numpy arrays to lists and numpy types to native Python types for JSON serialization
@@ -602,11 +707,17 @@ class Bark:
     def detect_barks(self, metrics) -> List[BarkEvent]:
         """Removes the spectrum from the metrics of one chunk, looks for barks in it and sends the alerts."""
         frequencies, power, times = metrics.pop("frequencies"), metrics.pop("power"), metrics["times"]
-        events = self.detector.process(frequencies, power, float(times[1] - times[0]), self.audio_clock)
+        hop = float(times[1] - times[0])
+        events = self.detector.process(frequencies, power, hop, self.audio_clock)
+        howls = self.howl_detector.process(frequencies, power, hop, self.audio_clock)
         self.audio_clock += self.chunk_duration
         for event in events:
             log(f"Bark: {event.level:.1f} dB, {event.above:.1f} dB above the background")
             self.last_events.append((time.time(), event))
+        for howl in howls:
+            log(f"Howl: {howl.duration:.1f} s, {howl.pitch:.0f} Hz, {howl.level:.1f} dB")
+            self.last_howls.append((time.time(), howl))
+            self.howl_seconds += howl.duration
         for message in self.alert.update(events, self.audio_clock):
             log(message.log)
             if self.bot:
@@ -633,6 +744,12 @@ class Bark:
             lines += [
                 f"• {time.strftime('%d.%m. %H:%M:%S', time.localtime(t))}, {e.level:.0f} dB"
                 for t, e in reversed(self.last_events)
+            ]
+        if self.last_howls:
+            lines += ["", "🌙 <b>Last howls</b> (experimental, no alerts)"]
+            lines += [
+                f"• {time.strftime('%d.%m. %H:%M:%S', time.localtime(t))}, {h.duration:.1f} s, {h.pitch:.0f} Hz"
+                for t, h in reversed(self.last_howls)
             ]
         return "\n".join(lines)
 
@@ -731,6 +848,7 @@ class Bark:
             aggregated_metrics["bark_count"] = bark_count
             aggregated_metrics["bark_peak"] = bark_peak
             aggregated_metrics["bark_background"] = self.detector.background
+            aggregated_metrics["howl_seconds"], self.howl_seconds = round(self.howl_seconds, 1), 0.0
             publish_queue.put(aggregated_metrics)
             self.last_metrics_at = time.monotonic()
             log(f"Audio aggregated, qsize: {audio_queue.qsize()}, est: {time_total}, comp: {tcomp}")
@@ -821,6 +939,7 @@ class Bark:
                     self.reconnect(repr(e))
 
                 self.maybe_send_discovery()
+                self.maybe_publish_barking()
                 self.check_audio(capture_thread, publish_thread)
 
                 while not publish_queue.empty():

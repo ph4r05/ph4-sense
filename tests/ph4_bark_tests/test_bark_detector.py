@@ -86,6 +86,55 @@ def test_rare_barks_do_not_alert():
         assert alert.update(barks(t), t + 5) == []
 
 
+def howl(audio, at, duration, base=600, glide=0.15, amplitude=0.3):
+    """Adds a tone with harmonics, whose pitch goes up and down once"""
+    t = np.arange(int(duration * SR)) / SR
+    phase = 2 * np.pi * np.cumsum(base * (1 + glide * np.sin(np.pi * t / duration))) / SR
+    start = int(at * SR)
+    audio[start : start + len(t)] += amplitude * sum(np.sin(k * phase) / k**2 for k in (1, 2, 3))
+    return audio
+
+
+def run_howl(audio):
+    """In 5 s chunks without their first 0.05 s, as the service does it"""
+    detector, events = bark_mod.HowlDetector(), []
+    for start in range(0, len(audio), 5 * SR):
+        frequencies, _, spectrum = signal.stft(audio[start + int(0.05 * SR) : start + 5 * SR], fs=SR, nperseg=1024)
+        events += detector.process(frequencies, np.abs(spectrum) ** 2, HOP, start / SR)
+    return events
+
+
+def test_howl_inside_a_chunk():
+    (event,) = run_howl(howl(noise(), 1, 2))
+    assert event.time == pytest.approx(1, abs=0.1) and event.duration == pytest.approx(2, abs=0.1)
+    assert event.pitch == pytest.approx(660, abs=40)
+
+
+def test_howl_over_two_chunks_is_one_howl():
+    (event,) = run_howl(howl(noise(15), 3, 4))
+    assert event.time == pytest.approx(3, abs=0.1) and event.duration == pytest.approx(4, abs=0.15)
+
+
+@pytest.mark.parametrize(
+    "audio",
+    [
+        noise(),
+        np.zeros(5 * SR),
+        howl(noise(), 1, 3, glide=0),  # beep, motor
+        howl(noise(), 1, 0.6),  # word
+        howl(noise(), 1, 3, amplitude=0.003),  # far away
+        tone(tone(noise(), 1), 2),  # barks
+    ],
+    ids=["noise", "digital silence", "steady", "short", "quiet", "barks"],
+)
+def test_other_sounds_are_not_howls(audio):
+    assert run_howl(audio) == []
+
+
+def test_howl_is_not_a_bark():
+    assert run(howl(noise(), 1, 2, amplitude=0.9)) == []
+
+
 class FakeBot:
     def __init__(self):
         self.sent = []
@@ -104,12 +153,41 @@ def test_chunk_is_detected_and_sent(monkeypatch):
     frequencies, times, spectrum = signal.stft(audio, fs=SR, nperseg=1024)
     metrics = {"frequencies": frequencies, "power": np.abs(spectrum) ** 2, "times": times}
     assert len(b.detect_barks(metrics)) == 3
+    assert b.howl_seconds == 0
     assert set(metrics) == {"times"}, "the spectrum must not be kept for a minute"
     assert len(b.bot.sent) == 1
     assert "Barking now" in b.status_text() and "500-2000 Hz" in b.status_text() and "3 barks in 2 s" in b.status_text()
     assert "No barking" in b.log_text()
     b.alert.update([], 500)
     assert "3 barks in 2 s" in b.log_text() and "Quiet" in b.status_text()
+
+
+def test_howl_is_recorded_without_an_alert(monkeypatch):
+    monkeypatch.setenv("MQTT_TOPIC", "bark/test")
+    b = bark_mod.Bark()
+    b.bot = FakeBot()
+    frequencies, times, spectrum = signal.stft(howl(noise(), 1, 2), fs=SR, nperseg=1024)
+    assert b.detect_barks({"frequencies": frequencies, "power": np.abs(spectrum) ** 2, "times": times}) == []
+    assert b.howl_seconds == pytest.approx(2, abs=0.1)
+    assert b.bot.sent == [] and "Last howls" in b.status_text()
+
+
+def test_barking_state_is_published_on_change(monkeypatch):
+    monkeypatch.setenv("MQTT_TOPIC", "bark/test")
+    b, sent = bark_mod.Bark(), []
+    ok = True
+    b.publish_msg = lambda topic, message, retain=False: sent.append((topic, message, retain)) or ok
+    b.maybe_publish_barking()
+    b.maybe_publish_barking()
+    b.alert.update(barks(1, 2, 3), 5)
+    ok = False  # not delivered, has to be sent again
+    b.maybe_publish_barking()
+    ok = True
+    b.maybe_publish_barking()
+    b.maybe_publish_barking()
+    b.alert.update([], 200)
+    b.maybe_publish_barking()
+    assert sent == [("bark/test/barking", state, True) for state in ("OFF", "ON", "ON", "OFF")]
 
 
 @pytest.mark.parametrize(
