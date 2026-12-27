@@ -14,6 +14,20 @@ R_PRO-1 ──native API (aioesphomeapi, push)──► ph4_radar on the HA host
    └──native API──► HA ESPHome integration (keeps config/buttons/env sensors; raw target entities DISABLED in HA)
 ```
 
+## Handover
+
+State on 2026-12-27: milestones 1-3 run as a service, see [Milestones](#milestones). How to use it: `ph4_radar/README.md`.
+
+Next steps:
+1. After a few days of data: tune `exit_delay_s`, the zones and the room box.
+2. Milestone 4: tracker, entries and exits, events for alarms. Then 5: raw frames to Influx.
+3. Test with two people (crossing paths, swapped target slots).
+
+Good to know:
+- ESPHome sends values only on change, so an empty room is silent. Only the uptime (every 60 s) tells that the sensor lives. The daemon went offline in an
+  empty room until the fix of 2026-12-27, `occupied` recorded before it is not reliable.
+- With `ESPHOME_API_KEY` set there is no fallback to plaintext: flash the key to the device and set it in the env file together.
+
 ## Input
 - Requires Python >= 3.11 and aioesphomeapi >= 40 (older clients time out in the handshake against ESPHome 2026.x).
 - **aioesphomeapi** subscription (ESPHome allows several API clients, so HA stays connected).
