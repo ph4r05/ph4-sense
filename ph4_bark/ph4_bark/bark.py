@@ -136,6 +136,52 @@ class BarkDetector:
         return events
 
 
+def nice_duration(seconds: float) -> str:
+    """5 s, 2 min 10 s, 1 h 5 min"""
+    minutes, sec = divmod(max(0, round(seconds)), 60)
+    hours, minutes = divmod(minutes, 60)
+    if hours:
+        return f"{hours} h {minutes} min" if minutes else f"{hours} h"
+    if minutes:
+        return f"{minutes} min {sec} s" if sec else f"{minutes} min"
+    return f"{sec} s"
+
+
+def nice_count(barks: int) -> str:
+    return "1 bark" if barks == 1 else f"{barks} barks"
+
+
+class Episode(NamedTuple):
+    """Barking without a longer pause. The times are wall clock."""
+
+    start: float
+    end: float
+    barks: int
+    level: float  # dB, the loudest bark
+    above: float  # dB, the same bark above the background
+
+    @property
+    def lasted(self) -> float:
+        return self.end - self.start
+
+    def log_line(self) -> str:
+        return (
+            f"{self.barks} barks in {timedelta(seconds=round(self.lasted))}, "
+            f"loudest {self.level:.0f} dB ({self.above:.0f} dB above the background)"
+        )
+
+    def when(self, date: bool = False) -> str:
+        start, end = time.localtime(self.start), time.localtime(self.end)
+        first, last = time.strftime("%H:%M", start), time.strftime("%H:%M", end)
+        day = time.strftime("%d.%m. ", start) if date else ""
+        return day + (first if first == last else f"{first} – {last}")
+
+
+class AlertMessage(NamedTuple):
+    log: str  # one plain line for the service log
+    html: str  # for Telegram
+
+
 class BarkAlert:
     """Turns barks into messages: one when barking starts, one with a summary when it ends."""
 
@@ -145,7 +191,8 @@ class BarkAlert:
         self.quiet = quiet  # s without a bark which end the episode
         self.recent: deque = deque()
         self.episode: List[BarkEvent] = []
-        self.finished: deque = deque(maxlen=20)  # (wall time of the end, summary)
+        self.wall_offset = 0.0  # wall clock - audio clock
+        self.finished: deque = deque(maxlen=20)  # Episode
 
     @classmethod
     def from_env(cls) -> "BarkAlert":
@@ -155,8 +202,9 @@ class BarkAlert:
             quiet=float(os.getenv("BARK_ALERT_QUIET", "120")),
         )
 
-    def update(self, events: List[BarkEvent], clock: float) -> List[str]:
+    def update(self, events: List[BarkEvent], clock: float) -> List[AlertMessage]:
         """clock: end of the processed audio. Audio time, so a backlog in the queue does not look like fast barking."""
+        self.wall_offset = time.time() - clock
         messages = []
         for event in events:
             if self.episode:
@@ -168,21 +216,43 @@ class BarkAlert:
             if len(self.recent) >= self.count:
                 self.episode = list(self.recent)
                 self.recent.clear()
-                messages.append(f"Dog is barking: {self.summary()}")
+                messages.append(self.start_message(self.summary()))
         if self.episode and clock - self.episode[-1].time >= self.quiet:
             summary = self.summary()
-            self.finished.append((time.time(), summary))
+            self.finished.append(summary)
             self.episode = []
-            messages.append(f"Barking stopped: {summary}")
+            messages.append(self.end_message(summary))
         return messages
 
-    def summary(self) -> str:
-        lasted = timedelta(seconds=round(self.episode[-1].time - self.episode[0].time))
+    def summary(self) -> Episode:
         loudest = max(self.episode, key=lambda e: e.level)
-        return (
-            f"{len(self.episode)} barks in {lasted}, "
-            f"loudest {loudest.level:.0f} dB ({loudest.above:.0f} dB above the background)"
+        return Episode(
+            start=self.wall_offset + self.episode[0].time,
+            end=self.wall_offset + self.episode[-1].time,
+            barks=len(self.episode),
+            level=loudest.level,
+            above=loudest.above,
         )
+
+    @staticmethod
+    def start_message(e: Episode) -> AlertMessage:
+        html = (
+            "🐶 <b>The dog is barking!</b>\n\n"
+            f"🐾 {nice_count(e.barks)} in {nice_duration(e.lasted)}\n"
+            f"🔊 {e.above:.0f} dB louder than the room\n"
+            f"🕐 since {time.strftime('%H:%M:%S', time.localtime(e.start))}"
+        )
+        return AlertMessage(f"Dog is barking: {e.log_line()}", html)
+
+    @staticmethod
+    def end_message(e: Episode) -> AlertMessage:
+        html = (
+            "😴 <b>Quiet again</b>\n\n"
+            f"🐾 <b>{nice_count(e.barks)}</b> in {nice_duration(e.lasted)}\n"
+            f"🔊 up to {e.above:.0f} dB louder than the room\n"
+            f"🕐 {e.when()}"
+        )
+        return AlertMessage(f"Barking stopped: {e.log_line()}", html)
 
 
 class BarkBot:
@@ -246,13 +316,13 @@ class BarkBot:
     async def cmd_status(self, update, context):
         async with self.telegram.handler_helper("status", update, context) as hlp:
             if hlp.auth_ok:
-                muted = "\nAlerts are muted" if self.mute.is_muted() else ""
-                await hlp.reply_msg(self.status_fnc() + muted)
+                muted = "\n\n🔕 Alerts are muted" if self.mute.is_muted() else ""
+                await self.reply_html(update, self.status_fnc() + muted)
 
     async def cmd_log(self, update, context):
         async with self.telegram.handler_helper("log", update, context) as hlp:
             if hlp.auth_ok:
-                await hlp.reply_msg(self.log_fnc())
+                await self.reply_html(update, self.log_fnc())
 
     async def cmd_mute_tel(self, update, context):
         async with self.telegram.handler_helper("mute_tel", update, context) as hlp:
@@ -265,7 +335,14 @@ class BarkBot:
                 self.mute.unmute()
                 await hlp.reply_msg("OK: unmuted bark alerts")
 
-    def notify(self, text: str):
+    async def reply_html(self, update, html: str):
+        await self.telegram.send_message(update.effective_chat.id, html, parse_mode="HTML")
+
+    async def send_html(self, html: str):
+        for chat_id in list(self.telegram.registered_chat_ids_set):
+            await self.telegram.send_message(chat_id, html, parse_mode="HTML")
+
+    def notify(self, html: str):
         """Can be called from any thread, does not wait for the delivery."""
         if self.mute.is_muted():
             return
@@ -274,7 +351,7 @@ class BarkBot:
             if future.exception():
                 log(f"Telegram message was not sent: {future.exception()!r}")
 
-        asyncio.run_coroutine_threadsafe(self.telegram.send_telegram_notif(text), self.loop).add_done_callback(done)
+        asyncio.run_coroutine_threadsafe(self.send_html(html), self.loop).add_done_callback(done)
 
 
 class Bark:
@@ -531,34 +608,44 @@ class Bark:
             log(f"Bark: {event.level:.1f} dB, {event.above:.1f} dB above the background")
             self.last_events.append((time.time(), event))
         for message in self.alert.update(events, self.audio_clock):
-            log(message)
+            log(message.log)
             if self.bot:
-                self.bot.notify(message)
+                self.bot.notify(message.html)
         return events
 
     def status_text(self) -> str:
+        """Telegram HTML"""
         d = self.detector
-        now = f"Barking now: {self.alert.summary()}" if self.alert.episode else "Not barking"
-        lines = [
-            now,
-            f"Level {d.band[0]:g}-{d.band[1]:g} Hz: peak {d.peak:.0f} dB, background {d.background:.0f} dB",
-            f"A bark has to reach {max(d.background + d.snr, d.min_level):.0f} dB",
+        if self.alert.episode:
+            e = self.alert.summary()
+            lines = ["🐶 <b>Barking now</b>", f"🐾 {nice_count(e.barks)} in {nice_duration(e.lasted)}"]
+        else:
+            lines = ["😴 <b>Quiet, no barking</b>"]
+        lines += [
+            "",
+            f"🎚 <b>Sound level</b> ({d.band[0]:g}-{d.band[1]:g} Hz)",
+            f"• loudest in the last {self.chunk_duration} s: {d.peak:.0f} dB",
+            f"• background: {d.background:.0f} dB",
+            f"• counts as a bark from: {max(d.background + d.snr, d.min_level):.0f} dB",
         ]
         if self.last_events:
-            lines.append("Last barks:")
+            lines += ["", "🕐 <b>Last barks</b>"]
             lines += [
-                f"- {time.strftime('%d.%m. %H:%M:%S', time.localtime(t))}, {e.level:.0f} dB"
-                for t, e in self.last_events
+                f"• {time.strftime('%d.%m. %H:%M:%S', time.localtime(t))}, {e.level:.0f} dB"
+                for t, e in reversed(self.last_events)
             ]
         return "\n".join(lines)
 
     def log_text(self) -> str:
+        """Telegram HTML"""
         if not self.alert.finished:
-            return "No barking since the start of the service"
-        return "\n".join(
-            f"- until {time.strftime('%d.%m. %H:%M', time.localtime(t))}: {summary}"
-            for t, summary in self.alert.finished
-        )
+            return "😴 <b>No barking</b> since the service started"
+        lines = ["📋 <b>Latest barking</b>, newest first", ""]
+        lines += [
+            f"• <b>{e.when(date=True)}</b>, {nice_count(e.barks)} in {nice_duration(e.lasted)}"
+            for e in reversed(self.alert.finished)
+        ]
+        return "\n".join(lines)
 
     def aggregate_metrics(self, metrics_list, aggregation_type):
         aggregated_metrics = {

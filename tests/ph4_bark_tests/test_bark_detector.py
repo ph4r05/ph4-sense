@@ -68,11 +68,14 @@ def test_episode_sends_one_start_and_one_summary():
     alert = bark_mod.BarkAlert(count=3, window=30, quiet=120)
     assert alert.update(barks(1, 2), 5) == []
     start = alert.update(barks(6), 10)
-    assert len(start) == 1 and start[0].startswith("Dog is barking: 3 barks in 0:00:05, loudest -20 dB")
+    assert len(start) == 1 and start[0].log.startswith("Dog is barking: 3 barks in 0:00:05, loudest -20 dB")
+    assert "<b>The dog is barking!</b>" in start[0].html and "3 barks in 5 s" in start[0].html
     assert alert.update(barks(20, 40, 41), 45) == []
     assert alert.update([], 160) == []
     end = alert.update([], 165)
-    assert len(end) == 1 and "Barking stopped: 6 barks in 0:00:40" in end[0]
+    assert len(end) == 1 and "Barking stopped: 6 barks in 0:00:40" in end[0].log
+    assert "<b>Quiet again</b>" in end[0].html and "<b>6 barks</b> in 40 s" in end[0].html
+    assert "\n" not in start[0].log + end[0].log, "one line in the service log"
     assert len(alert.finished) == 1
     assert alert.update([], 300) == []
 
@@ -103,7 +106,24 @@ def test_chunk_is_detected_and_sent(monkeypatch):
     assert len(b.detect_barks(metrics)) == 3
     assert set(metrics) == {"times"}, "the spectrum must not be kept for a minute"
     assert len(b.bot.sent) == 1
-    assert "Barking now: 3 barks" in b.status_text() and "500-2000 Hz" in b.status_text()
+    assert "Barking now" in b.status_text() and "500-2000 Hz" in b.status_text() and "3 barks in 2 s" in b.status_text()
+    assert "No barking" in b.log_text()
+    b.alert.update([], 500)
+    assert "3 barks in 2 s" in b.log_text() and "Quiet" in b.status_text()
+
+
+@pytest.mark.parametrize(
+    "seconds, text", [(0.4, "0 s"), (59.6, "1 min"), (130, "2 min 10 s"), (3600, "1 h"), (3900, "1 h 5 min")]
+)
+def test_nice_duration(seconds, text):
+    assert bark_mod.nice_duration(seconds) == text
+
+
+def test_episode_times():
+    start = bark_mod.time.mktime((2026, 12, 27, 14, 2, 0, 0, 0, -1))
+    episode = bark_mod.Episode(start, start + 310, 23, -3.0, 45.0)
+    assert episode.when() == "14:02 – 14:07" and episode.when(date=True) == "27.12. 14:02 – 14:07"
+    assert episode._replace(end=start + 5).when() == "14:02"
 
 
 def test_bot_is_optional(monkeypatch):
@@ -123,7 +143,7 @@ def test_bot_sends_unless_muted(monkeypatch):
     sent = []
 
     async def send_message(chat_id, text, **kwargs):
-        sent.append((chat_id, text))
+        sent.append((chat_id, text, kwargs.get("parse_mode")))
 
     # No network: the bot is ready, only its sending is replaced
     async def ready():
@@ -138,4 +158,4 @@ def test_bot_sends_unless_muted(monkeypatch):
     bot.notify("two")
     asyncio.run_coroutine_threadsafe(asyncio.sleep(0.1), bot.loop).result(5)
     bot.loop.call_soon_threadsafe(bot.loop.stop)
-    assert sent == [(11, "one")]
+    assert sent == [(11, "one", "HTML")]

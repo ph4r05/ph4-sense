@@ -34,7 +34,7 @@ def replay(audio, rate, offset, **limits):
         found = detector.process(frequencies, np.abs(spectrum) ** 2, float(times[1] - times[0]), start / rate)
         events += found
         messages += alert.update(found, start / rate + CHUNK)
-    return events, sum(m.startswith("Dog is barking") for m in messages)
+    return events, sum(m.log.startswith("Dog is barking") for m in messages)
 
 
 def main():
