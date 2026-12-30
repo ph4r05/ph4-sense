@@ -33,8 +33,10 @@ class Sensor(SensorModule):
             if reading is None:
                 return
             self.zh03b_data = reading
+            self.mark_ok()
             self.print("ZH03b data {}".format(self.zh03b_data))
         except Exception as e:
+            self.mark_error()
             self.print("Err ZH03b: ", e)
             self.logger.error("ZH03b err: {}".format(e))
             self.logger.debug("ZH03b err: {}".format(e), exc_info=e)

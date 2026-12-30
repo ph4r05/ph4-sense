@@ -531,3 +531,69 @@ def test_raspberry_pi_log_lines_are_flushed_and_timestamped(monkeypatch):
     SenseiPy(config_file="unused").print("\n - Connecting", "SCD40")
     monkeypatch.undo()
     assert re.match(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d  - Connecting SCD40\n$", out.text)
+
+
+def test_filter_reaches_a_constant_input():
+    from ph4_sense.filters import SensorFilter
+
+    flt = SensorFilter(median_window=5, alpha=0.2)
+    for value in [120] * 10 + [0] * 60:
+        flt.update(value)
+    assert flt.cur == 0  # was 1e-4 and then ever smaller, down to 1e-143 on a real chart
+    for _ in range(60):
+        flt.update(33)
+    assert flt.cur == 33
+
+
+def test_failing_sensor_is_counted_and_its_last_value_is_not_published_forever(drivers, monkeypatch):
+    clock = [0]
+    for module in ("ph4_sense.sense", "ph4_sense.mods.sensor"):
+        monkeypatch.setattr(module + ".ticks_ms", lambda: clock[0])
+    app = app_with(["sgp30", "hdc1080"])
+    asyncio.run(app.aconnect_sensors())
+    asyncio.run(app.ameasure_once())
+    sgp, hdc = app.get_sensor("sgp30"), app.get_sensor("hdc1080")
+    clock[0] = 200_000
+    assert app._publish_due(sgp)
+
+    def fail():
+        raise OSError("I2C")
+
+    drivers.drivers["sgp30"].co2eq_tvoc = fail
+    drivers.drivers["hdc1080"] = None
+    hdc.hdc1080 = SimpleNamespace()  # no measurements
+    for step in range(1, 4):
+        clock[0] = 200_000 + step * 50_000
+        asyncio.run(app.ameasure_once())
+    assert not app._publish_due(sgp)
+    assert (app.temp, app.humd) == (None, None)
+    assert sgp.health() == {"ok": 0, "reads": 1, "errors": 3, "connects": 1, "silent_s": 350}
+
+    drivers.drivers["sgp30"].co2eq_tvoc = lambda: (450, 0)  # zero is a valid reading
+    asyncio.run(app.ameasure_once())
+    assert app._publish_due(sgp) and sgp.health()["ok"] == 1
+
+
+def test_health_is_published_also_for_a_missing_sensor(drivers, monkeypatch):
+    sent = []
+
+    class Client:
+        connected = True
+
+        async def publish(self, topic, payload):
+            sent.append((topic, json.loads(payload)))
+
+    app = app_with(["sgp30", "sgp41"])
+    drivers.drivers["sgp41"] = None
+    app.reconnect_attempts = 2
+    app.reconnect_timeout = 0
+    asyncio.run(app.aconnect_sensors())
+    app.async_mqtt = Client()
+    asyncio.run(app.apublish())
+    assert not sent
+    app.last_health_ms = ticks_add(ticks_ms(), -300_000)
+    asyncio.run(app.apublish())
+    health = dict(sent)
+    assert set(health) == {"sensors/health_bed/sgp30", "sensors/health_bed/sgp41"}
+    assert health["sensors/health_bed/sgp41"]["ok"] == 0
+    assert health["sensors/health_bed/sgp41"]["errors"] == 2

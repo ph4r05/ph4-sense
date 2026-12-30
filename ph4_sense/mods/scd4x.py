@@ -55,6 +55,7 @@ class Sensor(SensorModule):
             self.restart()
 
     def on_reading(self):
+        self.mark_ok()
         now = ticks_ms()
         if self.waiting and self.verbose():
             self.print(
@@ -94,6 +95,7 @@ class Sensor(SensorModule):
         return self.restarts <= 5 or self.restarts % 20 == 0
 
     def restart(self):
+        self.mark_error()  # silence is its only symptom, so one error for each restart, not for each failed call
         self.restarts += 1
         verbose = self.verbose()
         if verbose:

@@ -19,3 +19,4 @@ class Sensor(SensorModule):
 
     def measure(self):
         self.app.temp, self.app.humd = self.hdc1080.measurements
+        self.mark_ok()

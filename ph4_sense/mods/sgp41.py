@@ -32,7 +32,9 @@ class Sensor(SensorModule):
             self.sgp41_sraw_voc, self.sgp41_sraw_nox = self.sgp41.measure_raw(*self.app.get_humd_temp())
             self.sgp41_filter_voc.process(self.sgp41_sraw_voc)
             self.sgp41_filter_nox.process(self.sgp41_sraw_nox)
+            self.mark_ok()
         except Exception as e:
+            self.mark_error()
             self.print("SGP41 err:", e)
             self.logger.error("SGP41 err: {}".format(e))
             self.logger.debug("SGP41 err: {}".format(e), exc_info=e)

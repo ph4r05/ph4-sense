@@ -33,10 +33,12 @@ class Sensor(SensorModule):
         def sps30_measure_body():
             if self.sps30.data_available:
                 self.sps30_data = self.sps30.read()
+                self.mark_ok()
 
         try:
             self.try_measure(sps30_measure_body)
         except Exception as e:
+            self.mark_error()
             self.print("Err SPS30: ", e)
             self.logger.error("SPS30 err: {}".format(e))
             self.logger.debug("SPS30 err: {}".format(e), exc_info=e)

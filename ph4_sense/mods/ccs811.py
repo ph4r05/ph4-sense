@@ -31,6 +31,7 @@ class Sensor(SensorModule):
         self.ccs_tvoc = 0
         try:
             if self.ccs811.get_fw_mode() != 1:
+                self.mark_error()
                 self.print("CCS811 Not in App mode! Rebooting")
                 self.ccs811.reboot_to_mode()
                 return
@@ -49,11 +50,13 @@ class Sensor(SensorModule):
             if inv_ctr or self.ccs811.r_overflow:
                 flg = (nccs_co2 or 0) & ~32768
                 raise RuntimeError(f"CCS overflow {inv_ctr}, flg: {flg}, orig co2: {nccs_co2}, tvoc: {nccs_tvoc}")
+            self.mark_ok()
             if self.ccs811.r_error:
                 self.print(
                     f"CCS811 logical-err: {self.ccs811.r_error_code} = {ccs811_err_to_str(self.ccs811.r_error_code)}"
                 )
         except Exception as e:
+            self.mark_error()
             self.print("CCS error: ", e)
             try:
                 self.print(

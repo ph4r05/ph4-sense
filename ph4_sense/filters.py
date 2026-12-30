@@ -50,15 +50,21 @@ class Deque:
 
 
 class ExpAverage:
-    def __init__(self, alpha=0.1, default=None):
+    """`snap`: closer than this to the input, the average takes its value. Without it the average never reaches a constant input:
+    TVOC 0 became 1e-143, which stretches a logarithmic chart over 140 decades."""
+
+    def __init__(self, alpha=0.1, default=None, snap=0):
         self.alpha = alpha
         self.average = default
+        self.snap = snap
 
     def update(self, value):
         if self.average is None:
             self.average = value
         else:
             self.average = self.alpha * value + (1 - self.alpha) * self.average
+            if abs(self.average - value) < self.snap:
+                self.average = value
         return self.average
 
     @property
@@ -104,9 +110,9 @@ class FloatingMedian:
 
 
 class SensorFilter:
-    def __init__(self, median_window=5, alpha=0.1):
+    def __init__(self, median_window=5, alpha=0.1, snap=0.01):  # ppm and ppb, whole numbers from the sensors
         self.floating_median = FloatingMedian(median_window)
-        self.exp_average = ExpAverage(alpha)
+        self.exp_average = ExpAverage(alpha, snap=snap)
 
     def update(self, value):
         r = self.floating_median.update(value)

@@ -19,3 +19,4 @@ class Sensor(SensorModule):
 
     def measure(self):
         self.app.temp, self.app.humd = self.aht21.read_temperature_humidity()
+        self.mark_ok()

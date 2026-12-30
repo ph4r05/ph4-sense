@@ -171,6 +171,25 @@ broker deployment test. The heap probe and reconnect soak remain hardware checks
   "no data" without an error. A reading is due every 5 s, so after 15 s without one the module discards the cached
   values (stale data is not published) and re-initializes the sensor, and repeats this every 15 s until readings return.
 
+- **Old values are not published.** A sensor without a good reading for 5 minutes (`STALE_READING_MS`) goes silent on MQTT until it
+  works again. Before, SGP30, SGP41, CCS811, SPS30 and ZH03B kept sending their last value, so a dead sensor looked fine.
+  An old temperature and humidity (AHT21, HDC1080) is no longer used to compensate the gas sensors either.
+
+## Sensor health
+
+Every 5 minutes each configured sensor gets a message, also one that never connected:
+`sensors/health<suffix>/<module>`, for example `sensors/health_office/scd4x`:
+
+```json
+{"ok": 1, "reads": 5120, "errors": 3, "connects": 1, "silent_s": 2}
+```
+
+- `ok`: has a good reading from the last 5 minutes. `silent_s`: seconds since that reading.
+- `reads`, `errors`, `connects`: since the start of the program. An error is a failed reading or a failed connection attempt.
+  For the SCD4x it is one restart after 15 s of silence, because silence is its only symptom.
+- Zero is a valid reading: SGP30 and CCS811 report TVOC 0 in fresh air. The smoothed value now reaches it. Before, it only
+  came closer (down to 1e-143), which ruins a chart with a logarithmic axis.
+
 ## Reading the log
 
 On the Pi the service writes to `/var/log/ph4sense.log`; every line has a timestamp and is flushed at once.

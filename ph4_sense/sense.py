@@ -67,6 +67,8 @@ class Sensei:
         self.measure_loop_ms = 2000
         self.temp_sync_timeout = 180
         self.readings_publish_timeout = 60
+        self.health_publish_timeout = 300
+        self.last_health_ms = ticks_ms()
         self.last_tsync_ms = ticks_add(ticks_ms(), -180_000)
         self.i2c = self.sta_if = self.mqtt_client = self.async_mqtt = None
         self.udp_logger = self.logger = self.sensor_helper = None
@@ -208,10 +210,15 @@ class Sensei:
         return not self.has_wifi
 
     def _connect_sensor(self, sensor):
-        sensor.connect()
-        sensor.ready = getattr(sensor, sensor.name) is not None
-        if not sensor.ready:
-            raise OSError(sensor.name + " not connected")
+        try:
+            sensor.connect()
+            sensor.ready = getattr(sensor, sensor.name) is not None
+            if not sensor.ready:
+                raise OSError(sensor.name + " not connected")
+        except Exception:
+            sensor.mark_error()
+            raise
+        sensor.connects += 1
 
     async def aconnect_sensors(self):
         from ph4_sense.async_support import sleep_ms as asleep_ms
@@ -286,7 +293,10 @@ class Sensei:
         try:
             sensor.measure()
         except Exception as exc:
+            sensor.mark_error()
             self.print("Sensor measurement failed:", sensor.name, exc)
+        if sensor.name in ("aht21", "hdc1080") and sensor.stale:
+            self.temp = self.humd = None  # an old value must not compensate the other sensors
 
     async def ameasure_once(self):
         from ph4_sense.async_support import sleep_ms as asleep_ms
@@ -302,7 +312,7 @@ class Sensei:
         pass
 
     def _publish_due(self, sensor):
-        if not sensor.ready:
+        if not sensor.ready or sensor.stale:
             return False
         if sensor.name == "scd4x" and (sensor.scd40_co2 is None or sensor.scd40_co2 <= 0):
             return False
@@ -328,6 +338,22 @@ class Sensei:
                 client.connected = False
                 return
             await asleep_ms(0)
+        await self.apublish_health(client)
+
+    async def apublish_health(self, client):
+        """Readings, errors and silence of each sensor, also of those that never connected."""
+        from ph4_sense.async_support import asyncio
+
+        if ticks_diff(ticks_ms(), self.last_health_ms) < self.health_publish_timeout * 1000:
+            return
+        try:
+            for sensor in self.modules:
+                topic = "sensors/health{}/{}".format(self.mqtt_sensor_suffix, sensor.name)
+                await asyncio.wait_for(client.publish(topic, json.dumps(sensor.health())), self.network_timeout)
+            self.last_health_ms = ticks_ms()
+        except Exception as exc:
+            self.print("MQTT publish failed:", exc)
+            client.connected = False
 
     async def apublish_loop(self):
         from ph4_sense.async_support import sleep_ms as asleep_ms

@@ -39,7 +39,9 @@ class Sensor(SensorModule):
             if self.sgp30_tvoc is not None:
                 self.last_sgp30_tvoc = self.sgp30_tvoc
                 self.eavg_sgp30_tvoc.update(self.sgp30_tvoc)
+                self.mark_ok()
         except Exception as e:
+            self.mark_error()
             self.print("SGP30 err:", e)
             self.logger.error("SGP30 err: {}".format(e))
             self.logger.debug("SGP30 err: {}".format(e), exc_info=e)
