@@ -4,6 +4,9 @@ Pure logic, no I/O. Fed one Frame per tick (0.25 s) by the live daemon and by re
 
 - Targets outside `room` are dropped first: the radar sees through windows and walls (2026-12: a
   moving target 7 m away, outside the window, while one person was in the room).
+- Targets closer than `min_distance_mm` are dropped too: things lying right in front of the sensor (cables,
+  2026-12) show up as a still target for hours, while the LD2412 sees nobody. A person leaning in that close
+  does not end the occupancy, the LD2412 holds it.
 - A target counts only after its slot has been present for `persist_s` without a gap longer
   than `gap_s`. Single-reading reflections (seen 2026-12) never reach the count.
 - people_count is the median of the filtered count over the last `count_window_s`.
@@ -13,6 +16,7 @@ Pure logic, no I/O. Fed one Frame per tick (0.25 s) by the live daemon and by re
 - A zone is occupied while a filtered target is inside it, plus `zone_hold_s`.
 """
 
+import math
 import statistics
 from collections import deque
 from dataclasses import dataclass, field
@@ -66,6 +70,7 @@ class OccupancyConfig:
     count_window_s: float = 3.0
     exit_delay_s: float = 60.0
     zone_hold_s: float = 5.0
+    min_distance_mm: float = 0.0  # 0 = off
     zones: List[Zone] = field(default_factory=list)
     room: Optional[Zone] = None  # None = everything the radar sees
 
@@ -74,7 +79,7 @@ class OccupancyConfig:
         d = d or {}
         zones = [Zone.from_dict(n, z) for n, z in (d.get("zones") or {}).items()]
         room = Zone.from_dict("room", d["room"]) if d.get("room") else None
-        keys = ("persist_s", "gap_s", "count_window_s", "exit_delay_s", "zone_hold_s")
+        keys = ("persist_s", "gap_s", "count_window_s", "exit_delay_s", "zone_hold_s", "min_distance_mm")
         return cls(zones=zones, room=room, **{k: float(d[k]) for k in keys if k in d})
 
 
@@ -133,6 +138,9 @@ class OccupancyEngine:
             inside = [t for t in f.targets if self.cfg.room.contains(t)]
             self.outside = len(f.targets) - len(inside)
             f = Frame(f.ts, inside, f.counts, f.ld2412)
+        if self.cfg.min_distance_mm > 0:
+            far = [t for t in f.targets if math.hypot(t.x, t.y) >= self.cfg.min_distance_mm]
+            f = Frame(f.ts, far, f.counts, f.ld2412)
         targets = self.filter.feed(f)
         self.targets = targets
         now = f.ts

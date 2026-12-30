@@ -17,6 +17,8 @@ Same idea as `ph4_bark`: sample continuously, publish only digests, so HA's data
 
 ## How occupancy works
 1. Targets outside `occupancy.room` are dropped (counted as `outside_s` in the digest).
+   Targets closer than `min_distance_mm` are dropped as well (default 0 = off): cables or other things right in front
+   of the sensor look like a person sitting still for hours.
 2. A target slot counts after `persist_s` (1 s) of presence; gaps up to `gap_s` (0.6 s) don't restart it.
 3. `occupied` turns on with a counted target, stays on while there is one or the LD2412 reports presence
    (someone sitting still), and turns off `exit_delay_s` (60 s) after both are gone.

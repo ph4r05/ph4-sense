@@ -6,6 +6,7 @@ state_every_s: 300      # re-publish the state at least this often
 silent_after_s: 180     # nothing at all from the sensor (it sends uptime every 60 s) for this long -> status offline
 occupancy:
   persist_s: 1.0        # a target counts after this long (drops single-reading reflections)
+  min_distance_mm: 300  # ignore targets closer than this (cables etc. in front of the sensor), 0 = off
   gap_s: 0.6            # a target may disappear this long without restarting persist_s
   count_window_s: 3     # people count = median over this window
   exit_delay_s: 60      # occupied stays on this long after the last target / LD2412 presence

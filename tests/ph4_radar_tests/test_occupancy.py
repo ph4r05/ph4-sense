@@ -41,6 +41,19 @@ def test_target_outside_room_is_ignored():
     assert not any(s.occupied for s in states) and e.outside == 1
 
 
+def test_cables_in_front_of_the_sensor_are_ignored():
+    cables = [frame(t, (-40, 140, 80)) for t in ticks(0, 120)]
+    assert run(OccupancyEngine(OccupancyConfig.from_dict(CFG)), cables)[-1].occupied  # off by default
+    e = OccupancyEngine(OccupancyConfig.from_dict({**CFG, "min_distance_mm": 300}))
+    states = run(e, cables)
+    assert not any(s.occupied or any(s.zones.values()) for s in states)
+    # a person beside the cables counts as one, and leaning in close is held by the LD2412
+    states = run(e, [frame(t, (-40, 140, 0), (-350, 750, 0), ld2412=True) for t in ticks(120, 130)])
+    assert states[-1].occupied and states[-1].people_count == 1 and states[-1].zones["desk"]
+    states = run(e, [frame(t, (-50, 250, 0), ld2412=True) for t in ticks(130, 300)])
+    assert states[-1].occupied
+
+
 def test_sit_still_with_ld2412_then_leave():
     e = OccupancyEngine(OccupancyConfig.from_dict(CFG))
     walk_in = [frame(t, (1500, 1200, -400)) for t in ticks(0, 3)]
