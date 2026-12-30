@@ -121,11 +121,12 @@ def test_payloads_match_tech_for_all_sensors(drivers):
     for _ in range(12):
         asyncio.run(app.ameasure_once())
     actual = dict(pair for sensor in app.modules for pair in sensor.payloads())
-    # Golden MQTT contract from tech at 62a94f4 after 12 samples (including filter startup).
+    # Golden MQTT contract from tech at 62a94f4 after 12 samples. The smoothed values are
+    # exact since the median ignores the empty part of its window.
     expected = {
         "sensors/sgp30_bed": {
-            "eCO2": pytest.approx(401.68161792000006),
-            "TVOC": pytest.approx(10.711509811200003),
+            "eCO2": 450,
+            "TVOC": 12,
             "Eth": 200,
             "H2": 100,
             "temp": 21,
@@ -133,12 +134,12 @@ def test_payloads_match_tech_for_all_sensors(drivers):
         },
         "sensors/sgp30_raw_bed": {"eCO2": 450, "TVOC": 12},
         "sensors/sgp30_filt_bed": {
-            "eCO2": pytest.approx(401.68161792000006),
-            "TVOC": pytest.approx(10.711509811200003),
+            "eCO2": 450,
+            "TVOC": 12,
         },
         "sensors/sgp41_bed": {"NOX": 42, "TVOC": 42, "sraw_voc": 30000, "sraw_nox": 20000, "temp": 21, "humidity": 42},
         "sensors/ccs811_raw_bed": {"eCO2": 500, "TVOC": 7},
-        "sensors/ccs811_filt_bed": {"eCO2": pytest.approx(432.8911360000001), "TVOC": pytest.approx(6.060475904000001)},
+        "sensors/ccs811_filt_bed": {"eCO2": 500, "TVOC": 7},
         "sensors/scd40_bed": {"eCO2": 700, "temp": 23, "humidity": 48},
         "sensors/sps30_bed": {"pm25": 8, "pm100": 10},
         "sensors/zh03b_bed": {"pm10": 3, "pm25": 4, "pm100": 5},
@@ -238,7 +239,10 @@ def test_silent_scd4x_is_restarted_and_stale_reading_dropped(drivers):
 
     driver.data_ready = True
     asyncio.run(app.ameasure_once())
-    assert sensor.scd40_co2 == 700 and app._publish_due(sensor)
+    assert sensor.scd40_co2 == 700 and not app._publish_due(sensor), "wrong values right after a start"
+    sensor.started_ms = ticks_add(ticks_ms(), -sensor.WARM_UP_MS)
+    asyncio.run(app.ameasure_once())
+    assert app._publish_due(sensor)
 
 
 def test_scd4x_logs_its_state_and_recovery(drivers):
@@ -309,6 +313,7 @@ def test_measurement_exception_does_not_skip_other_sensors(drivers):
 def test_publish_cadence_and_disconnected_drop(drivers):
     app = app_with(["scd4x"])
     asyncio.run(app.aconnect_sensors())
+    app.modules[0].started_ms = ticks_add(ticks_ms(), -app.modules[0].WARM_UP_MS)
     asyncio.run(app.ameasure_once())
     sent = []
 
@@ -484,7 +489,7 @@ def test_esp32_wifi_yields_and_recovers_after_failed_attempt(monkeypatch):
 
 def test_startup_grace_is_30_seconds_plus_publication_interval(drivers, monkeypatch):
     monkeypatch.setattr("ph4_sense.mods.sensor.ticks_ms", lambda: 0)
-    app = app_with(["scd4x"])
+    app = app_with(["sgp30"])
     asyncio.run(app.aconnect_sensors())
     asyncio.run(app.ameasure_once())
     sensor = app.modules[0]
@@ -597,3 +602,26 @@ def test_health_is_published_also_for_a_missing_sensor(drivers, monkeypatch):
     assert set(health) == {"sensors/health_bed/sgp30", "sensors/health_bed/sgp41"}
     assert health["sensors/health_bed/sgp41"]["ok"] == 0
     assert health["sensors/health_bed/sgp41"]["errors"] == 2
+
+
+def test_hdc1080_bad_readings_are_dropped(drivers):
+    app = app_with(["hdc1080"])
+    asyncio.run(app.aconnect_sensors())
+    hdc = app.modules[0]
+    # Seen on real sensors: all zeros = -40 C, all ones = 100 %, a flipped bit = 42.5 C
+    for reading in [(27, 40)] * 3 + [(-40, 40), (27.1, 99.998), (42.5, 40), (-40, 99.998), (27, 40.1)]:
+        hdc.hdc1080 = SimpleNamespace(measurements=reading)
+        asyncio.run(app.ameasure_once())
+        assert (app.temp, round(app.humd)) == (27, 40)
+    assert (hdc.reads, hdc.errors) == (5, 3)
+
+
+def test_scd4x_does_not_compensate_while_it_warms_up(drivers):
+    app = app_with(["hdc1080", "scd4x"])
+    asyncio.run(app.aconnect_sensors())
+    asyncio.run(app.ameasure_once())
+    assert app.get_temp_humd() == (22, 43)
+    scd = app.get_sensor("scd4x")
+    scd.started_ms = ticks_add(ticks_ms(), -scd.WARM_UP_MS)
+    asyncio.run(app.ameasure_once())
+    assert app.get_temp_humd() == (23, 48)

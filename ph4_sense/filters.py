@@ -1,6 +1,7 @@
 def compute_median(arr, ln=None):
-    arr.sort()
     length = ln if ln is not None else len(arr)
+    # Only the filled part: sorting the unused zeros of the buffer with it gave 0 until the window was full
+    arr[:length] = sorted(arr[:length])
 
     if length % 2 == 0:
         mid1 = length // 2

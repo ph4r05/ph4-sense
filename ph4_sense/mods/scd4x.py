@@ -8,6 +8,7 @@ class Sensor(SensorModule):
     # measures, or falls back to idle later (e.g. after a supply glitch). It then answers "no data"
     # without any error, so silence is the only symptom. Restart after 3 missed readings.
     STALE_MS = 15000
+    WARM_UP_MS = 180000  # after a start it reads about 3 C too warm, 8 % too dry and up to 200 ppm off, not published
     STABLE_MS = 300000  # measuring this long since its start counts as recovered
 
     def __init__(self, app):
@@ -20,6 +21,7 @@ class Sensor(SensorModule):
         self.restarts = 0  # since it last measured for STABLE_MS
         self.started_ms = self.last_data_ms
         self.last_error = None
+        self.warm = False  # kept as a flag, a time difference is wrong after some days on ESP32 (ticks wrap around)
 
     def connect(self):
         self.print("\n - Connecting SCD40")
@@ -57,6 +59,8 @@ class Sensor(SensorModule):
     def on_reading(self):
         self.mark_ok()
         now = ticks_ms()
+        if ticks_diff(now, self.started_ms) >= self.WARM_UP_MS:
+            self.warm = True
         if self.waiting and self.verbose():
             self.print(
                 "SCD40 is measuring: {} ppm, {} s after the start or last reading, {} restarts".format(
@@ -108,6 +112,7 @@ class Sensor(SensorModule):
                 self.describe_state(),
             )
         self.waiting = True
+        self.warm = False
         # Do not keep publishing the last reading, nor use it to compensate other sensors.
         self.scd40_co2 = self.scd40_temp = self.scd40_hum = None
         self.last_data_ms = ticks_ms()  # next attempt after another STALE_MS

@@ -260,7 +260,8 @@ class Sensei:
 
     def get_temp_humd(self):
         scd = self.get_sensor("scd4x")
-        if scd and scd.scd40_temp is not None and scd.scd40_hum is not None:
+        other = self.temp is not None and self.humd is not None
+        if scd and scd.scd40_temp is not None and scd.scd40_hum is not None and (scd.warm or not other):
             return scd.scd40_temp, scd.scd40_hum
         return self.temp, self.humd
 
@@ -314,7 +315,7 @@ class Sensei:
     def _publish_due(self, sensor):
         if not sensor.ready or sensor.stale:
             return False
-        if sensor.name == "scd4x" and (sensor.scd40_co2 is None or sensor.scd40_co2 <= 0):
+        if sensor.name == "scd4x" and (not sensor.scd40_co2 or not sensor.warm):
             return False
         return ticks_diff(ticks_ms(), sensor.last_publish_ms) >= self.readings_publish_timeout * 1000
 

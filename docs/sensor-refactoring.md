@@ -174,6 +174,10 @@ broker deployment test. The heap probe and reconnect soak remain hardware checks
 - **Old values are not published.** A sensor without a good reading for 5 minutes (`STALE_READING_MS`) goes silent on MQTT until it
   works again. Before, SGP30, SGP41, CCS811, SPS30 and ZH03B kept sending their last value, so a dead sensor looked fine.
   An old temperature and humidity (AHT21, HDC1080) is no longer used to compensate the gas sensors either.
+- **HDC1080: impossible readings are dropped.** -40 C (all bits 0) and 100 % (all bits 1) mean a disturbed transfer, the sensor has no
+  checksum. They count as errors. A median of the last 5 readings removes other single jumps. These values also went into the compensation of the gas sensors.
+- **SCD4x: the first 3 minutes after a start are not published** and not used for compensation when another sensor has a value. It reads
+  about 3 C too warm, 8 % too dry and up to 200 ppm off until it settles.
 
 ## Sensor health
 
